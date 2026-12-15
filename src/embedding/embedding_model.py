@@ -1,0 +1,206 @@
+"""Sentence-Transformers adapter for document and query embeddings.
+
+The adapter defaults to Qwen3-Embedding-0.6B because it was the current
+preferred candidate in the project's 940-chunk benchmark. The model remains
+configurable so the same Chroma code can be tested with E5 or another model.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+import sys
+from typing import Any, Iterable, Sequence
+
+import numpy as np
+
+
+@dataclass(frozen=True)
+class EmbeddingConfig:
+    model_name: str = "Qwen/Qwen3-Embedding-0.6B"
+    device: str = "auto"
+    max_seq_length: int = 1024
+    batch_size: int = 16
+    normalize_embeddings: bool = True
+    show_progress_bar: bool = True
+    encoding_strategy: str = "auto"  # auto | query_document | e5_instruction
+
+
+E5_TASK_INSTRUCTION = (
+    "Given a Korean emergency first-aid question, retrieve relevant passages "
+    "from authoritative first-aid guidance that describe the relevant first-aid "
+    "procedures, warning signs, and precautions."
+)
+
+
+class EmbeddingModel:
+    """Lazy-loaded SentenceTransformer wrapper with retrieval-aware methods."""
+
+    def __init__(self, config: EmbeddingConfig | None = None, model: Any | None = None):
+        self.config = config or EmbeddingConfig()
+        if self.config.max_seq_length < 8:
+            raise ValueError("max_seq_length must be at least 8.")
+        if self.config.batch_size < 1:
+            raise ValueError("batch_size must be at least 1.")
+
+        self.device = self._resolve_device(self.config.device)
+        self.model = model if model is not None else self._load_model()
+        self.strategy = self._resolve_strategy()
+        self.effective_max_seq_length = self._apply_sequence_limit()
+        self.embedding_dimension = self._get_embedding_dimension()
+
+    @staticmethod
+    def _resolve_device(requested: str) -> str:
+        if requested != "auto":
+            return requested
+        try:
+            import torch
+        except ImportError as exc:  # pragma: no cover - dependency environment
+            raise RuntimeError(
+                "PyTorch is required. Install the dependencies in requirements-vectorstore.txt."
+            ) from exc
+        if torch.cuda.is_available():
+            return "cuda"
+        if hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
+            return "mps"
+        return "cpu"
+
+    def _load_model(self) -> Any:
+        try:
+            from sentence_transformers import SentenceTransformer
+        except ImportError as exc:  # pragma: no cover - dependency environment
+            raise RuntimeError(
+                "sentence-transformers is not installed. Run: "
+                "pip install -r requirements-vectorstore.txt"
+            ) from exc
+
+        print(f"Loading embedding model: {self.config.model_name}", file=sys.stderr)
+        print(f"Embedding device: {self.device}", file=sys.stderr)
+        return SentenceTransformer(self.config.model_name, device=self.device)
+
+    def _resolve_strategy(self) -> str:
+        requested = self.config.encoding_strategy
+        if requested not in {"auto", "query_document", "e5_instruction"}:
+            raise ValueError(f"Unsupported encoding_strategy: {requested}")
+        if requested != "auto":
+            return requested
+        if "multilingual-e5-large-instruct" in self.config.model_name.lower():
+            return "e5_instruction"
+        return "query_document"
+
+    def _apply_sequence_limit(self) -> int:
+        native_limit = getattr(self.model, "max_seq_length", None)
+        if isinstance(native_limit, int) and native_limit > 0:
+            effective = min(self.config.max_seq_length, native_limit)
+        else:
+            effective = self.config.max_seq_length
+        # SentenceTransformer exposes max_seq_length as a writable property.
+        if hasattr(self.model, "max_seq_length"):
+            self.model.max_seq_length = effective
+        return effective
+
+    def _get_embedding_dimension(self) -> int:
+        dimension = None
+        get_dimension = getattr(
+            self.model,
+            "get_embedding_dimension",
+            None
+        )
+
+        if not callable(get_dimension):
+            get_dimension = getattr(
+                self.model,
+                "get_sentence_embedding_dimension",
+                None
+            )
+
+        dimension = None
+
+        if callable(get_dimension):
+            dimension = get_dimension()
+
+        if not isinstance(dimension, int) or dimension <= 0:
+            # Avoid an additional model inference just to inspect dimension.
+            dimension = None
+
+        return dimension or 0
+
+    def _encode(self, texts: Sequence[str], *, role: str) -> np.ndarray:
+        if not texts:
+            dimension = self.embedding_dimension
+            return np.empty((0, dimension), dtype=np.float32)
+        if any(not isinstance(text, str) or not text.strip() for text in texts):
+            raise ValueError(f"All {role} texts must be non-empty strings.")
+
+        kwargs = {
+            "batch_size": self.config.batch_size,
+            "show_progress_bar": self.config.show_progress_bar,
+            "convert_to_numpy": True,
+            "normalize_embeddings": self.config.normalize_embeddings,
+        }
+
+        if self.strategy == "e5_instruction":
+            # Match the 940-chunk benchmark: E5 receives an instruction on the
+            # query only, while documents are encoded as plain passages.
+            if role == "query":
+                prepared = [
+                    f"Instruct: {E5_TASK_INSTRUCTION}\nQuery: {text}"
+                    for text in texts
+                ]
+            else:
+                prepared = list(texts)
+            result = self.model.encode(prepared, **kwargs)
+        elif role == "query" and callable(getattr(self.model, "encode_query", None)):
+            result = self.model.encode_query(list(texts), **kwargs)
+        elif role == "document" and callable(getattr(self.model, "encode_document", None)):
+            result = self.model.encode_document(list(texts), **kwargs)
+        else:
+            # Fallback for SentenceTransformer models that do not implement
+            # retrieval-specific encode_query/encode_document wrappers.
+            result = self.model.encode(list(texts), **kwargs)
+
+        embeddings = np.asarray(result, dtype=np.float32)
+        if embeddings.ndim != 2 or embeddings.shape[0] != len(texts):
+            raise RuntimeError(
+                f"Unexpected {role} embedding shape {embeddings.shape}; "
+                f"expected ({len(texts)}, embedding_dimension)."
+            )
+        if not np.isfinite(embeddings).all():
+            raise RuntimeError(f"{role} embeddings contain NaN or infinite values.")
+
+        if self.embedding_dimension == 0:
+            self.embedding_dimension = int(embeddings.shape[1])
+        elif embeddings.shape[1] != self.embedding_dimension:
+            raise RuntimeError(
+                f"Embedding dimension changed from {self.embedding_dimension} "
+                f"to {embeddings.shape[1]}."
+            )
+        return embeddings
+
+    def embed_query(self, query: str) -> np.ndarray:
+        """Encode one user query and return a normalized float32 vector."""
+        if not isinstance(query, str) or not query.strip():
+            raise ValueError("query must be a non-empty string.")
+        return self._encode([query], role="query")[0]
+
+    def embed_documents(self, texts: Sequence[str]) -> np.ndarray:
+        """Encode document passages using the model's document pathway."""
+        return self._encode(texts, role="document")
+
+    @property
+    def model_name(self) -> str:
+        return self.config.model_name
+
+
+def build_document_embedding_text(chunk: dict[str, Any]) -> str:
+    """Build the same title + section + content input used in the benchmark.
+
+    The original page_content is kept separately in Chroma for display and
+    citation. Only the embedding input receives the source title and section.
+    """
+    metadata = chunk.get("metadata") or {}
+    source_title = str(metadata.get("source_doc") or "").strip()
+    section = str(metadata.get("section") or "").strip()
+    page_content = str(chunk.get("page_content") or "").strip()
+    parts = [part for part in (source_title, section, page_content) if part]
+    if not page_content:
+        raise ValueError(f"Chunk {chunk.get('id', '<unknown>')} has empty page_content.")
+    return "\n".join(parts)

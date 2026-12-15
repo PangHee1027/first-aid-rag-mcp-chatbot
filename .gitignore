@@ -1,0 +1,69 @@
+# ==========================================
+# 1. 환경변수 및 비밀정보 (절대 커밋 금지)
+# ==========================================
+.env
+.env.*
+!.env.example
+
+# ==========================================
+# 2. Python / 가상환경 / 빌드 캐시
+# ==========================================
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.ipynb_checkpoints/
+
+.venv/
+venv/
+env/
+ENV/
+conda-meta/
+
+# ==========================================
+# 3. 모델 체크포인트 / 파인튜닝 산출물 / 로그
+# ==========================================
+models/
+!models/.gitkeep
+logs/
+!logs/.gitkeep
+*.log
+*.safetensors
+*.bin
+*.pt
+*.pth
+*.onnx
+*.gguf
+
+# ==========================================
+# 4. 원천 외부 데이터(저작권·용량 보호) / 벡터 DB / 가공 JSONL
+# ==========================================
+# 공공누리 제4유형 등 외부 원천 파일 및 원문 파생 청크·FT 후보는 로컬에만 보관
+data/raw/external/
+data/finetuning/
+data/processed/*.jsonl
+data/processed/*_backup*
+data/processed/*_before_*
+data/processed/vector_db/
+data/vectorstore/
+.test_chroma/
+data/processed/*.faiss
+data/processed/*.sqlite*
+
+# ==========================================
+# 5. 진단용 임시 파일 / 백업 스크립트 / OS 파일
+# ==========================================
+html_structure.txt
+ingestion_diagnostic.txt
+parser_runtime_diagnostic.txt
+src/ingestion/*_backup*.py
+*.tmp
+*.temp
+*.bak
+.DS_Store
+Thumbs.db

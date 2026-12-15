@@ -1,0 +1,11 @@
+﻿doc_id,title,chunk_count,status,recommendation,source_file
+EXT-01,2025년 한국 심폐소생술 가이드라인,860,CHUNKED,section_review_required,data/raw/external/EXT-01_2025_Korean_CPR_Guideline.pdf
+EXT-02,심폐소생술(이물질에 의한 기도폐쇄의 처치),5,CHUNKED,candidate_after_human_review,data/raw/external/EXT-02_Airway_Obstruction.html
+EXT-03,화상,16,CHUNKED,candidate_after_human_review,data/raw/external/EXT-03_Burns.html
+EXT-04,골절,10,CHUNKED,candidate_after_human_review,data/raw/external/EXT-04_Fracture.html
+EXT-05,실신,13,CHUNKED,candidate_after_human_review,data/raw/external/EXT-05_Syncope.html
+EXT-06,뇌전증,16,CHUNKED,background_only,data/raw/external/EXT-06_Epilepsy.html
+EXT-07,열상,7,CHUNKED,candidate_after_human_review,data/raw/external/EXT-07_Laceration_Bleeding.html
+EXT-08,상처관리와 흉터예방,7,CHUNKED,candidate_after_human_review,data/raw/external/EXT-08_Wound_Care.html
+EXT-09,온열질환 발생 시 응급처치,4,CHUNKED,candidate_after_human_review,data/raw/external/EXT-09_Heat_Illness.html
+EXT-10,겨울철 대표 질환별 응급조치 요령,2,CHUNKED,candidate_after_human_review,data/raw/external/EXT-10_Cold_Injuries.html

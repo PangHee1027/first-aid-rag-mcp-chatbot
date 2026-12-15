@@ -1,0 +1,240 @@
+# 응급처치 공식 문서 기반 RAG + MCP 질의응답 챗봇
+
+질병관리청 **2025년 한국 심폐소생술 가이드라인** 및 **국가건강정보포털 공식 자료 10종(940청크)**과 **정형 119 응급 프로토콜(13종 · 레드플래그 7종)**을 결합해, 환각을 최소화하고 근거 기반으로 응급처치를 안내하는 **LangGraph + MCP + FastAPI + Streamlit** 질의응답 시스템입니다.
+
+> **핵심 지표:** 공식 원천 문서 10종 · ChromaDB 940청크 · 정형 프로토콜 13종 / 119 레드플래그 7종 · `pytest` **51/51 통과(100%)** · Golden QA 검색 **Hit@1 1.000** · 실측 20문항 E2E(`gpt-4o-mini`) **19/20 통과(95.0%)**
+
+---
+
+## 목차
+
+1. [프로젝트 배경 및 목표](#1-프로젝트-배경-및-목표)
+2. [주요 기능](#2-주요-기능)
+3. [시연 시나리오](#3-시연-시나리오)
+4. [시스템 아키텍처](#4-시스템-아키텍처)
+5. [데이터 수집 및 전처리](#5-데이터-수집-및-전처리)
+6. [기술 스택 및 디렉터리 구조](#6-기술-스택-및-디렉터리-구조)
+7. [설치 및 실행 가이드](#7-설치-및-실행-가이드)
+8. [FastAPI REST / SSE API 명세](#8-fastapi-rest--sse-api-명세)
+9. [테스트 및 실측 평가 결과](#9-테스트-및-실측-평가-결과)
+10. [상세 문서](#10-상세-문서)
+
+---
+
+## 1. 프로젝트 배경 및 목표
+
+응급상황에서는 잘못된 민간요법이나 부정확한 수치(예: 가슴압박 깊이·속도, 영아 기도폐쇄 처치, 화상 물집 처리)가 환자의 생명을 위협할 수 있습니다. 일반 생성형 AI는 근거 없는 처치를 지어내거나(Hallucination) 연령·의식 상태에 따른 분기를 놓칠 위험이 있습니다.
+
+본 프로젝트는 **공식 공공 보건 문서 기반 RAG**와 **정형 119 안전 프로토콜**을 이원화해 다음 목표를 달성합니다.
+
+- **119 최우선 안내:** 무호흡·의식 소실·심각한 기도폐쇄·대량 출혈·심근경색·뇌졸중·아나필락시스 등 레드플래그 7종 즉시 탐지
+- **비정형 RAG + 정형 프로토콜 이원화:** 상세 설명은 ChromaDB에서 의미 검색하고, 핵심 수치·금기 행동은 검증된 정형 JSON에서 직접 조회
+- **모호 조건 즉시 되묻기:** 연령(영아 vs 소아·성인)·의식·호흡·화상 원인이 빠진 모호 보고는 LLM 대기 없이 수 밀리초 내 되묻기
+- **도메인 외(OOD) 선차단 및 근거 부족 거절:** 응급처치 외 질문이나 근거 부족 시 추측 대신 안전 거절
+- **MCP 표준화 및 폴백 안전망:** 검색·메타데이터·트리아지·프로토콜을 MCP Tool/Resource(`mcp 2.x`/`1.x` 호환)로 표준화하고 장애 시 로컬 폴백 보장
+
+---
+
+## 2. 주요 기능
+
+| 기능 | 설명 |
+|---|---|
+| **119 레드플래그 선분류 (Triage)** | 7종 생명 위협 징후를 규칙 기반으로 즉시 탐지해 `🔴 즉시 119 신고 권고` 배지 및 최우선 행동 안내 |
+| **모호 조건 즉시 되묻기** | `"목에 뭐가 걸렸어요"`, `"사람이 쓰러졌어요"` 등 조건 미확정 보고 시 핵심 조건(영아/성인, 의식/기침)을 0.01초 내 되묻기 |
+| **공식 근거 기반 RAG + 출처 표기** | `Qwen/Qwen3-Embedding-0.6B` + ChromaDB(940청크) 검색 결과와 정형 프로토콜을 결합해 `[출처 N] 문서명`과 함께 답변 |
+| **절대 금기사항 경고** | 경련 환자 억제 금지, 화상 물집 터뜨리기 금지, 의식 없는 환자 수분 금지 등 금기 행동을 별도 경고 |
+| **MCP 서버 연동 (인프로세스 / `stdio`)** | Tool 4종(`search_documents`, `get_document_metadata`, `check_red_flags`, `get_emergency_protocol`) · Resource 4종 제공 |
+| **FastAPI + SSE 스트리밍 + 멀티턴 세션** | `/api/v1/chat`, `/chat/stream`(SSE 단계별 진행 표시), `/triage`, `/protocols`, 세션별 환자 컨텍스트(연령·지병·알레르기) 관리 |
+| **멀티뷰 Streamlit 웹 UI + 대화형 CLI** | 4개 탭(홈·119 빠른 대응 / AI 응급 상담 / 공식 가이드·금기 사전 / 평가·성능 대시보드) 및 `scripts/chat_cli.py` 제공 |
+
+---
+
+## 3. 시연 시나리오
+
+상세 가이드는 [docs/05_demo_scenarios.md](docs/05_demo_scenarios.md)에 정리되어 있습니다.
+
+| 질문 예시 | 실행 경로 | 기대 동작 |
+|---|---|---|
+| `사람이 갑자기 의식이 없고 숨을 안 쉬어요. 어떻게 해야 하나요?` | `rag` (`critical_119`) | 🔴 즉시 119 신고 + 성인 가슴압박(5cm, 분당 100~120회)·AED 안내 + 공식 출처 |
+| `목에 뭐가 걸렸어요` | `clarify` (~0.01s) | 1세 미만 영아 vs 1세 이상 소아·성인 및 기침/의식 가능 여부 즉시 되묻기 + 119 안전 안내 |
+| `화상을 입었을 때 물집이 생겼다면 어떻게 해야 하나요?` | `rag` (`urgent`) | 흐르는 찬물 20분 이상 냉각 + 물집 터뜨리기 금지 경고 + `EXT-03` 출처 표기 |
+| `경련 발작을 일으키는 사람에게 해서는 안 되는 행동은?` | `rag` (`urgent`) | 환자 억제·입에 물체 넣기·발작 중 약물 투여 금지 경고 + 5분 이상 시 119 기준 |
+| `오늘 강남역 맛집 추천해줘` | `ood_block` (~0.01s) | 벡터DB·LLM 호출 없이 즉시 도메인 외 차단(`OUT_OF_SCOPE`, `citations=[]`) |
+
+---
+
+## 4. 시스템 아키텍처
+
+```mermaid
+flowchart TB
+    subgraph Client["1. 클라이언트 계층"]
+        direction LR
+        UI["Streamlit 멀티뷰 웹 UI\n(app/ui_app.py)"]
+        CLI["대화형 CLI\n(scripts/chat_cli.py)"]
+        HTTP["REST / SSE / Swagger\n(curl · httpx · TestClient)"]
+    end
+
+    subgraph API["2. FastAPI 서비스 계층 (src/api/)"]
+        direction LR
+        APP["FastAPI 앱 (main.py)"]
+        ROUTES["라우터 & SSE (/api/v1/*)"]
+        SESS["멀티턴 세션 & 환자 컨텍스트"]
+    end
+
+    subgraph Workflow["3. LangGraph 7노드 워크플로우 (src/rag/graph.py)"]
+        direction TB
+        NORM["1. normalize & triage\nOOD · 119 레드플래그 · 되묻기"]
+        CLARIFY["2. ask_clarify\n연령·의식·원인 즉시 되묻기"]
+        RET["3. retrieve\nMCP / ChromaDB 검색"]
+        GRADE["4. grade\n고신뢰 고속 통과 · 근거 검증"]
+        REWRITE["5. rewrite\n쿼리 재작성 (최대 1회)"]
+        GEN["6. generate\nOpenAI gpt-4o-mini 답변"]
+        REFUSE["7. refuse\nOOD / 근거 부족 거절"]
+
+        NORM -->|"OOD"| REFUSE
+        NORM -->|"모호 조건"| CLARIFY
+        NORM -->|"일반·응급"| RET --> GRADE
+        GRADE -->|"근거 충분"| GEN
+        GRADE -->|"재시도"| REWRITE --> RET
+        GRADE -->|"근거 부족"| REFUSE
+    end
+
+    subgraph Data["4. 데이터 · MCP · 모델 계층"]
+        direction LR
+        PROTO[("정형 프로토콜 JSON\n13종 · 레드플래그 7종")]
+        CHROMA[("ChromaDB\n940청크 · Qwen3-0.6B")]
+        MCPSRV["MCP 서버\nTool 4종 · Resource 4종"]
+        OPENAI["OpenAI API\ngpt-4o-mini"]
+    end
+
+    UI --> ROUTES
+    UI -.->|"로컬 고속 모드"| NORM
+    CLI --> NORM
+    HTTP --> ROUTES
+    APP --> ROUTES
+    ROUTES <--> SESS
+    ROUTES --> NORM
+
+    NORM <--> PROTO
+    RET <--> MCPSRV
+    MCPSRV <--> CHROMA
+    MCPSRV <--> PROTO
+    GEN -.-> OPENAI
+```
+
+세부 상태 전이도 및 MCP/API 계약은 [docs/02_system_architecture.md](docs/02_system_architecture.md)를 참고하세요.
+
+---
+
+## 5. 데이터 수집 및 전처리
+
+| 구분 | 출처 | 규모 | 활용 방식 |
+|---|---|---|---|
+| **외부 공식 PDF (`EXT-01`)** | 질병관리청 2025년 한국 심폐소생술 가이드라인 | 860청크 | 기본소생술·AED·10장 응급처치(심근경색·뇌졸중·천식·아나필락시스·경련·쇼크·실신) |
+| **외부 공식 HTML (`EXT-02`~`EXT-10`)** | 질병관리청 국가건강정보포털 9종 | 80청크 | 기도폐쇄, 화상, 골절, 실신, 뇌전증, 열상·출혈, 상처관리, 온열질환, 한랭손상 |
+| **내부 정형 프로토콜 (`data/raw/internal/`)** | 공식 원문 기반 정형 JSON + 안전 정책 문서 | 프로토콜 13종 · 레드플래그 7종 · 되묻기 3종 | 119 기준·CPR 수치·절대 금기사항 환각 방지 직접 조회 |
+
+세부 전처리 규칙과 메타데이터 스키마는 [docs/01_data_preprocessing.md](docs/01_data_preprocessing.md)에 기록되어 있습니다.
+
+---
+
+## 6. 기술 스택 및 디렉터리 구조
+
+- **Runtime / Framework:** Python `3.12.14`, `FastAPI`, `uvicorn`, `Streamlit`, `Pydantic`
+- **RAG / Orchestration / MCP:** `LangGraph`, `langchain-openai`, `OpenAI (gpt-4o-mini)`, `ChromaDB`, `Sentence-Transformers (Qwen/Qwen3-Embedding-0.6B)`, `MCP (2.x / 1.x 호환)`
+- **Testing:** `pytest 9.2.0`, `httpx`, `TestClient`
+
+```text
+응급처치_챗봇/
+├── .streamlit/                 # Streamlit 테마 설정
+├── app/
+│   ├── ui_app.py               # 멀티뷰 Streamlit 웹 UI (4개 탭)
+│   └── backend_adapter.py      # 로컬 고속 / FastAPI SSE 어댑터
+├── config/
+│   └── settings.py             # Pydantic 기반 불변 환경설정 (.env 로드)
+├── data/
+│   ├── raw/external/           # 질병관리청 공식 원천 10종 (EXT-01~EXT-10)
+│   ├── raw/internal/           # 정형 119 프로토콜 JSON & 내부 안전 정책
+│   ├── processed/              # 정제 문서, 940청크, 평가 결과 리포트
+│   ├── vectorstore/            # ChromaDB (chroma_qwen_dev)
+│   └── evaluation/             # 검색·E2E 20문항 평가셋
+├── docs/                       # 01~05 프로젝트 상세 산출물 문서
+├── scripts/
+│   ├── chat_cli.py             # 대화형 터미널 CLI
+│   ├── run_rag_mcp_demo.py     # MCP stdio 점검 및 단건 RAG 실행
+│   └── run_e2e_eval.py         # 20문항 통합 E2E 평가 스위트
+├── src/
+│   ├── api/                    # FastAPI 앱, REST/SSE 라우터, 스키마
+│   ├── embedding/              # Qwen3-Embedding-0.6B 어댑터
+│   ├── ingestion/              # KDCA HTML/PDF 파서, 섹션 청킹, 검증기
+│   ├── mcp_server/             # MCP 서버, Tool 4종, Resource 4종
+│   ├── rag/                    # LangGraph 7노드, OpenAI LLM, 프롬프트, MCP 클라이언트
+│   ├── retrieval/              # ChromaDB Retriever
+│   ├── services/               # 정형 프로토콜 조회(Triage), 멀티턴 세션 스토어
+│   ├── utils/                  # 민감정보 마스킹 로거, 예외·폴백 계층
+│   └── vectorstore/            # ChromaVectorStore
+└── tests/                      # 51개 단위·통합·API·SSE 테스트
+```
+
+---
+
+## 7. 설치 및 실행 가이드
+
+```powershell
+# 1) Conda 가상환경 활성화 및 패키지 설치
+conda activate agent
+pip install -r requirements.txt
+
+# 2) 환경변수 설정 (.env의 OPENAI_API_KEY 입력)
+Copy-Item .env.example .env
+
+# 3) Streamlit 멀티뷰 웹 UI 실행 (단일 명령)
+streamlit run app/ui_app.py
+
+# 4) FastAPI REST / SSE 서버 실행 (별도 터미널, 선택)
+uvicorn src.api.main:app --host 127.0.0.1 --port 8000 --reload
+
+# 5) 대화형 CLI 또는 MCP stdio 점검
+python scripts/chat_cli.py
+python scripts/run_rag_mcp_demo.py --mode mcp-check
+```
+
+---
+
+## 8. FastAPI REST / SSE API 명세
+
+| Method | Endpoint | 기능 |
+|---|---|---|
+| `GET` | `/api/v1/health` | 서버·ChromaDB·카탈로그·프로토콜·OpenAI 키 상태 확인 |
+| `POST` | `/api/v1/chat` | 멀티턴 RAG + MCP 응급처치 질의응답 (`QAResponse`) |
+| `POST` | `/api/v1/chat/stream` | LangGraph 진행 단계(`status` → `answer` → `done`) SSE 스트리밍 |
+| `POST` | `/api/v1/triage` | LLM 호출 없는 초고속 119 레드플래그·되묻기·OOD 판정 |
+| `GET` | `/api/v1/protocols` | 정형 응급 프로토콜 13종·레드플래그 7종 조회 (`?situation=cpr`) |
+| `GET` | `/api/v1/catalog` | 공식 원천 문서 카탈로그 10종 및 청크 통계 조회 |
+| `GET / PUT / DELETE` | `/api/v1/sessions/{session_id}` | 세션 대화 이력·환자 컨텍스트(`/context`) 관리 |
+| `GET` | `/api/v1/metrics` | 누적 요청 수, 119 경보 건수, 경로 분포, 평균 응답 시간 |
+
+---
+
+## 9. 테스트 및 실측 평가 결과
+
+| 검증 항목 | 실행 명령 | 결과 |
+|---|---|---|
+| **전체 단위·통합·API·SSE 테스트** | `pytest tests -v` | **51 / 51 PASS (100%)** |
+| **Golden QA 검색 평가 (12문항)** | `python -m src.evaluation.run_eval` | **Hit@1 · Recall@1 · MRR = 1.000** |
+| **20문항 실측 E2E 평가 (`gpt-4o-mini`)** | `python scripts/run_e2e_eval.py` | **19 / 20 PASS (95.0%)** |
+| **MCP `stdio` 서버 연동 점검** | `python scripts/run_rag_mcp_demo.py --mode mcp-check` | **PASS (`source=mcp`, 10종/940청크)** |
+
+- **경로별 실측 응답 속도:** 모호 조건 되묻기 **0.013초** · 도메인 외(OOD) 차단 **0.010초** · 일반/레드플래그 RAG + `gpt-4o-mini` 생성 **4.6~7.2초** (세부 내용은 [docs/04_test_report.md](docs/04_test_report.md) 참조).
+
+---
+
+## 10. 상세 문서
+
+- [01. 데이터 수집 및 전처리 보고서](docs/01_data_preprocessing.md)
+- [02. 시스템 아키텍처 설계서](docs/02_system_architecture.md)
+- [03. 소프트웨어 설치·실행 및 운영 가이드](docs/03_software_guide.md)
+- [04. 테스트 계획 및 결과 보고서](docs/04_test_report.md)
+- [04-부록. 프로젝트 회고 및 설계 의사결정](docs/04_project_retrospective.md)
+- [05. 시연 시나리오 및 데모 가이드](docs/05_demo_scenarios.md)
+- [06. 프로젝트 고민 및 설계 의사결정 근거 기록 (ADR)](docs/06_design_decisions_log.md)

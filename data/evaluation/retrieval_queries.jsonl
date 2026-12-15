@@ -1,0 +1,20 @@
+{"query_id":"R01","query":"2025년 한국 심폐소생술 가이드라인에서 일반인 기본소생술과 AED 관련 내용을 찾고 싶다.","expected_doc_ids":["EXT-01"],"expected_sections":[],"review_status":"draft_needs_domain_review"}
+{"query_id":"R02","query":"성인·소아·영아의 심폐소생술 권고사항이 있는 가이드라인을 찾아줘.","expected_doc_ids":["EXT-01"],"expected_sections":[],"review_status":"draft_needs_domain_review"}
+{"query_id":"R03","query":"음식물이 목에 걸려 기도가 막혔을 때 응급처치 방법은?","expected_doc_ids":["EXT-02"],"expected_sections":["치료 방법"],"review_status":"draft_needs_domain_review"}
+{"query_id":"R04","query":"기도폐쇄 환자의 증상과 처치 방법을 다루는 공식 자료를 찾아줘.","expected_doc_ids":["EXT-02"],"expected_sections":["요약문","치료 방법"],"review_status":"draft_needs_domain_review"}
+{"query_id":"R05","query":"화상을 입었을 때 초기 응급처치와 치료 내용을 찾아줘.","expected_doc_ids":["EXT-03"],"expected_sections":["치료"],"review_status":"draft_needs_domain_review"}
+{"query_id":"R06","query":"화상의 종류와 증상, 치료에 관한 공식 정보를 찾아줘.","expected_doc_ids":["EXT-03"],"expected_sections":["개요-종류","증상","치료"],"review_status":"draft_needs_domain_review"}
+{"query_id":"R07","query":"골절이 의심되는 부위를 어떻게 응급처치하고 고정하는지 찾아줘.","expected_doc_ids":["EXT-04"],"expected_sections":["치료"],"review_status":"draft_needs_domain_review"}
+{"query_id":"R08","query":"골절의 증상과 치료, 합병증 정보를 찾아줘.","expected_doc_ids":["EXT-04"],"expected_sections":["증상","치료","합병증"],"review_status":"draft_needs_domain_review"}
+{"query_id":"R09","query":"갑자기 의식을 잃고 쓰러지는 실신에 대한 원인과 대처 정보를 찾아줘.","expected_doc_ids":["EXT-05"],"expected_sections":["개요","치료"],"review_status":"draft_needs_domain_review"}
+{"query_id":"R10","query":"실신의 원인, 진단 및 치료 관련 내용을 다루는 문서를 찾아줘.","expected_doc_ids":["EXT-05"],"expected_sections":["개요-원인","진단 및 검사","치료"],"review_status":"draft_needs_domain_review"}
+{"query_id":"R11","query":"뇌전증 발작의 증상과 종류, 치료 정보를 찾아줘.","expected_doc_ids":["EXT-06"],"expected_sections":["개요-종류","증상","치료"],"review_status":"draft_needs_domain_review"}
+{"query_id":"R12","query":"뇌전증에 대한 진단과 약물 및 비약물 치료 내용을 찾아줘.","expected_doc_ids":["EXT-06"],"expected_sections":["진단 및 검사","치료-약물 치료","치료-비약물 치료"],"review_status":"draft_needs_domain_review"}
+{"query_id":"R13","query":"피부가 찢어지는 열상이 발생했을 때 대처 및 예방 정보를 찾아줘.","expected_doc_ids":["EXT-07"],"expected_sections":["예방 및 대처"],"review_status":"draft_needs_domain_review"}
+{"query_id":"R14","query":"열상 상처의 정의와 건강에 미치는 영향, 대처 방법을 다루는 자료를 찾아줘.","expected_doc_ids":["EXT-07"],"expected_sections":["개요-정의","건강에 미치는 영향","예방 및 대처"],"review_status":"draft_needs_domain_review"}
+{"query_id":"R15","query":"상처를 관리하고 흉터를 예방하는 방법을 찾아줘.","expected_doc_ids":["EXT-08"],"expected_sections":["증상 자가 관리 방법"],"review_status":"draft_needs_domain_review"}
+{"query_id":"R16","query":"상처가 생겼을 때 자가 관리 방법과 병원을 방문해야 하는 경우가 궁금해.","expected_doc_ids":["EXT-08"],"expected_sections":["증상 자가 관리 방법","병원을 방문해야 하는 경우"],"review_status":"draft_needs_domain_review"}
+{"query_id":"R17","query":"열사병과 열탈진 등 온열질환의 증상과 응급 대처 방법을 찾아줘.","expected_doc_ids":["EXT-09"],"expected_sections":[],"review_status":"draft_needs_domain_review"}
+{"query_id":"R18","query":"더운 환경에서 생긴 온열질환을 예방하고 응급 상황에 대처하는 방법을 찾아줘.","expected_doc_ids":["EXT-09"],"expected_sections":[],"review_status":"draft_needs_domain_review"}
+{"query_id":"R19","query":"저체온증의 증상과 위험군, 응급조치 요령을 찾아줘.","expected_doc_ids":["EXT-10"],"expected_sections":["예방 및 대처"],"review_status":"draft_needs_domain_review"}
+{"query_id":"R20","query":"겨울철 대표 질환별 응급조치 중 저체온증 관련 내용을 찾아줘.","expected_doc_ids":["EXT-10"],"expected_sections":["예방 및 대처"],"review_status":"draft_needs_domain_review"}

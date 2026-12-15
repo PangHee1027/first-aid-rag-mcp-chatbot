@@ -1,0 +1,11 @@
+﻿doc_id,title,status,source_file,text_chars,block_count,warnings,error
+EXT-01,2025년 한국 심폐소생술 가이드라인,PARSED,data/raw/external/EXT-01_2025_Korean_CPR_Guideline.pdf,740245,512,,
+EXT-02,심폐소생술(이물질에 의한 기도폐쇄의 처치),PARSED_WITH_WARNINGS,data/raw/external/EXT-02_Airway_Obstruction.html,2184,4,HTML_LAYOUT: KDCA_data_content,
+EXT-03,화상,PARSED_WITH_WARNINGS,data/raw/external/EXT-03_Burns.html,5109,16,HTML_LAYOUT: KDCA_data_content,
+EXT-04,골절,PARSED_WITH_WARNINGS,data/raw/external/EXT-04_Fracture.html,6257,9,HTML_LAYOUT: KDCA_data_content,
+EXT-05,실신,PARSED_WITH_WARNINGS,data/raw/external/EXT-05_Syncope.html,9999,7,HTML_LAYOUT: KDCA_data_content,
+EXT-06,뇌전증,PARSED_WITH_WARNINGS,data/raw/external/EXT-06_Epilepsy.html,9763,14,HTML_LAYOUT: KDCA_data_content,
+EXT-07,열상,PARSED_WITH_WARNINGS,data/raw/external/EXT-07_Laceration_Bleeding.html,4102,6,HTML_LAYOUT: KDCA_data_content,
+EXT-08,상처관리와 흉터예방,PARSED_WITH_WARNINGS,data/raw/external/EXT-08_Wound_Care.html,3562,7,HTML_LAYOUT: KDCA_data_content,
+EXT-09,온열질환 발생 시 응급처치,PARSED_WITH_WARNINGS,data/raw/external/EXT-09_Heat_Illness.html,3603,1,HTML_LAYOUT: KDCA_monthly_content,
+EXT-10,겨울철 대표 질환별 응급조치 요령,PARSED_WITH_WARNINGS,data/raw/external/EXT-10_Cold_Injuries.html,1210,1,HTML_LAYOUT: KDCA_data_content,

@@ -1,0 +1,42 @@
+{
+  "total": 20,
+  "passed": 19,
+  "failed": 1,
+  "pass_rate": 0.95,
+  "avg_latency_ms": 4847.32,
+  "openai_key_configured": true,
+  "llm_model": "gpt-4o-mini",
+  "embedding_model": "Qwen/Qwen3-Embedding-0.6B",
+  "by_category": {
+    "rag_standard": {
+      "total": 8,
+      "passed": 8,
+      "pass_rate": 1.0,
+      "avg_latency_ms": 7226.13
+    },
+    "red_flag_119": {
+      "total": 4,
+      "passed": 3,
+      "pass_rate": 0.75,
+      "avg_latency_ms": 5406.97
+    },
+    "contraindication": {
+      "total": 3,
+      "passed": 3,
+      "pass_rate": 1.0,
+      "avg_latency_ms": 5817.16
+    },
+    "clarify": {
+      "total": 3,
+      "passed": 3,
+      "pass_rate": 1.0,
+      "avg_latency_ms": 12.54
+    },
+    "ood_block": {
+      "total": 2,
+      "passed": 2,
+      "pass_rate": 1.0,
+      "avg_latency_ms": 10.23
+    }
+  }
+}

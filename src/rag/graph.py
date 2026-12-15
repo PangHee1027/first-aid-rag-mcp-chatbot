@@ -1,0 +1,859 @@
+from __future__ import annotations
+
+import json
+import re
+import time
+from typing import Any, Callable, Literal
+
+from config.settings import Settings, get_settings
+from src.mcp_server.tools import search_documents_tool
+from src.rag.llm import LLMClientProtocol, build_llm_client
+from src.rag.mcp_client import MCPClientWrapper
+from src.rag.prompts import (
+    DEFAULT_REFUSAL_MESSAGE,
+    EVIDENCE_GRADING_PROMPT,
+    OUT_OF_DOMAIN_MESSAGE,
+    QUERY_REWRITE_PROMPT,
+    SYSTEM_GROUNDED_QA_PROMPT,
+    USER_GROUNDED_QA_TEMPLATE,
+    format_context_blocks,
+)
+from src.rag.schemas import (
+    Citation,
+    GraphState,
+    ModelMode,
+    QAResponse,
+    RetrievedChunk,
+    UserQuery,
+)
+from src.services.protocol_lookup import (
+    assess_triage,
+    format_protocol_summary_for_prompt,
+)
+from src.utils.exceptions import (
+    ConfigurationError,
+    InsufficientEvidenceError,
+    ModelInferenceError,
+    ProjectError,
+    resolve_fallback_message,
+)
+from src.utils.logger import get_logger
+
+logger = get_logger(__name__)
+
+ProgressCallback = Callable[[str, str], None]
+
+# 고신뢰 유사도 이상이면 LLM 근거 판정을 생략하고 즉시 통과 (레이턴시 최적화)
+FAST_GUARD_PASS_SCORE = 0.60
+
+
+def _emit_progress(callback: ProgressCallback | None, stage: str, message: str) -> None:
+    if callback is not None:
+        try:
+            callback(stage, message)
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def _resolve_model_mode(query: UserQuery, settings: Settings) -> tuple[ModelMode, str]:
+    """요청 및 환경 설정에 따라 사용할 모델 모드(`base` | `fine_tuned`)와 모델명을 결정합니다."""
+    mode: ModelMode = query.model_mode or ("fine_tuned" if settings.llm.use_fine_tuned else "base")
+    model_name = settings.llm.active_llm_model if mode == "fine_tuned" else settings.llm.base_llm_model
+    return mode, model_name
+
+
+def _resolve_min_relevance_score(settings: Settings) -> float:
+    if settings.retrieval.min_relevance_score is not None:
+        return float(settings.retrieval.min_relevance_score)
+    return float(settings.retrieval.similarity_threshold)
+
+
+def _resolve_max_rewrite_loops(settings: Settings) -> int:
+    return int(settings.retrieval.max_rewrite_loops)
+
+
+def _build_local_mcp_fallback(
+    settings: Settings,
+    retriever: Any | None = None,
+):
+    """MCP 서버 장애 또는 비활성화 시 로컬 ChromaDB Retriever를 직접 조회하는 폴백 핸들러."""
+
+    def _fallback(target: str, payload: dict[str, Any]) -> dict[str, Any]:
+        if target != "search_documents":
+            raise RuntimeError(f"지원하지 않는 로컬 폴백 대상입니다: {target}")
+        return search_documents_tool(
+            query=str(payload.get("query") or ""),
+            top_k=payload.get("top_k"),
+            source_type=payload.get("source_type"),
+            doc_id=payload.get("doc_id"),
+            doc_name=payload.get("doc_name"),
+            situation=payload.get("situation"),
+            settings=settings,
+            retriever=retriever,
+        )
+
+    return _fallback
+
+
+def normalize_query_node(
+    state: GraphState,
+    *,
+    progress_callback: ProgressCallback | None = None,
+) -> dict[str, Any]:
+    """사용자 질의 정규화 및 119 레드플래그·OOD·모호 조건 선분류(Triage)를 수행합니다."""
+    _emit_progress(progress_callback, "triage", "질문 정규화 및 응급도·안전 기준 선분류 중...")
+    normalized = " ".join((state.question or "").split()).strip()
+    assessment = assess_triage(normalized, patient_context=state.patient_context)
+
+    contras: list[str] = []
+    for proto in assessment.matched_protocols[:2]:
+        for item in proto.get("contraindications") or []:
+            if item not in contras:
+                contras.append(str(item))
+
+    red_flag_labels = [f"{rf.name}: {rf.priority_action}" for rf in assessment.red_flags]
+
+    clarify_msg = ""
+    if assessment.clarification is not None:
+        clarify_msg = (
+            f"{assessment.clarification.question}\n\n"
+            f"{assessment.clarification.immediate_safety_note}"
+        ).strip()
+
+    trace = list(state.trace_steps)
+    trace.append(
+        f"triage(level={assessment.emergency_level}, ood={assessment.is_ood}, "
+        f"clarify={assessment.clarification is not None}, protocols={len(assessment.matched_protocols)})"
+    )
+
+    return {
+        "normalized_question": normalized,
+        "is_ood": assessment.is_ood,
+        "ood_reason": assessment.ood_reason,
+        "emergency_level": assessment.emergency_level,
+        "call_119": assessment.call_119,
+        "needs_clarification": assessment.clarification is not None,
+        "clarification_message": clarify_msg,
+        "red_flags": red_flag_labels,
+        "matched_protocols": assessment.matched_protocols,
+        "detected_situations": assessment.detected_situations,
+        "contraindications": contras,
+        "warnings": list(state.warnings),
+        "trace_steps": trace,
+    }
+
+
+def route_entry_intent(state: GraphState) -> Literal["ood", "clarify", "retrieve"]:
+    """선분류 결과에 따라 OOD 즉시 차단, 모호 조건 되묻기, 공식 문서 검색으로 분기합니다."""
+    if state.is_ood:
+        return "ood"
+    if state.needs_clarification:
+        return "clarify"
+    return "retrieve"
+
+
+def ask_clarify_node(
+    state: GraphState,
+    *,
+    progress_callback: ProgressCallback | None = None,
+) -> dict[str, Any]:
+    """연령·의식·원인 등 핵심 조건이 빠진 응급 상황 보고에 즉시 되묻기 응답을 반환합니다."""
+    _emit_progress(progress_callback, "clarify", "정확한 처치 구분을 위해 핵심 조건 확인 질문 생성 중...")
+    trace = list(state.trace_steps)
+    trace.append("ask_clarify")
+    return {
+        "answer": state.clarification_message
+        or "정확한 응급처치 안내를 위해 환자의 연령, 의식 및 호흡 상태를 알려주세요.",
+        "is_refused": False,
+        "refusal_reason": None,
+        "needs_clarification": True,
+        "route_taken": "clarify",
+        "citations": [],
+        "trace_steps": trace,
+    }
+
+
+def retrieve_documents_node(
+    state: GraphState,
+    *,
+    settings: Settings | None = None,
+    mcp_client: MCPClientWrapper | None = None,
+    retriever: Any | None = None,
+    top_k: int | None = None,
+    progress_callback: ProgressCallback | None = None,
+) -> dict[str, Any]:
+    """MCP Tool(실패 시 로컬 ChromaDB 폴백)을 통해 응급처치 공식 문서를 조회합니다."""
+    _emit_progress(progress_callback, "retrieve", "MCP/ChromaDB에서 공식 응급처치 근거 검색 중...")
+    cfg = settings or get_settings()
+    if mcp_client is not None:
+        client = mcp_client
+    else:
+        client = MCPClientWrapper(
+            config=cfg.mcp,
+            fallback_fn=_build_local_mcp_fallback(cfg, retriever=retriever),
+        )
+
+    search_query = state.rewritten_question or state.normalized_question or state.question
+    # 직전 멀티턴 대화에서 되묻기 직후 짧은 답변("영아이고 기침을 못해요")이 들어온 경우 이전 질의 문맥 보강
+    if state.chat_history and len(search_query) < 25 and not state.rewritten_question:
+        prev_users = [
+            str(turn.get("content", "")).strip()
+            for turn in state.chat_history[-4:]
+            if turn.get("role") == "user" and str(turn.get("content", "")).strip()
+        ]
+        if prev_users:
+            search_query = f"{prev_users[-1]} {search_query}"
+
+    effective_top_k = top_k or cfg.retrieval.retrieval_top_k
+
+    warnings = list(state.warnings)
+    used_mcp = state.used_mcp
+    fallback_used = state.fallback_used
+    chunks: list[RetrievedChunk] = []
+
+    mcp_res = client.call_tool(
+        "search_documents",
+        {"query": search_query, "top_k": effective_top_k},
+    )
+    if mcp_res.source == "fallback":
+        fallback_used = True
+    if mcp_res.success and isinstance(mcp_res.data, dict):
+        used_mcp = mcp_res.source == "mcp"
+        if mcp_res.source != "mcp" and mcp_res.message:
+            warnings.append(mcp_res.message)
+        raw_chunks = mcp_res.data.get("chunks") or []
+        for idx, item in enumerate(raw_chunks):
+            if isinstance(item, dict) and item.get("text"):
+                raw_source = str(item.get("source_type") or "mcp").lower()
+                source_type = (
+                    raw_source if raw_source in {"internal", "external", "mcp", "unknown"} else "unknown"
+                )
+                chunks.append(
+                    RetrievedChunk(
+                        chunk_id=str(item.get("chunk_id") or f"mcp_{idx}"),
+                        text=str(item["text"]),
+                        doc_name=str(item.get("doc_name") or "mcp_source"),
+                        source_type=source_type,  # type: ignore[arg-type]
+                        page=item.get("page"),
+                        score=float(item.get("score") or 0.0),
+                        metadata=item.get("metadata") if isinstance(item.get("metadata"), dict) else {},
+                    )
+                )
+    else:
+        used_mcp = False
+        if mcp_res.message:
+            warnings.append(mcp_res.message)
+
+    trace = list(state.trace_steps)
+    trace.append(f"retrieve(hits={len(chunks)}, mcp={used_mcp}, fallback={fallback_used})")
+
+    return {
+        "retrieved_chunks": chunks,
+        "used_mcp": used_mcp,
+        "fallback_used": fallback_used,
+        "warnings": warnings,
+        "trace_steps": trace,
+    }
+
+
+def _parse_grading_json(raw_text: str) -> dict[str, Any] | None:
+    cleaned = raw_text.strip()
+    match = re.search(r"\{.*\}", cleaned, flags=re.DOTALL)
+    if not match:
+        return None
+    try:
+        parsed = json.loads(match.group(0))
+        return parsed if isinstance(parsed, dict) else None
+    except json.JSONDecodeError:
+        return None
+
+
+def grade_evidence_node(
+    state: GraphState,
+    *,
+    settings: Settings | None = None,
+    llm_client: LLMClientProtocol | None = None,
+    enable_llm_grading: bool = False,
+    progress_callback: ProgressCallback | None = None,
+) -> dict[str, Any]:
+    """검색된 청크의 근거 충분성을 평가합니다(고신뢰 고속 통과 + 중간대 선택적 LLM 검증)."""
+    _emit_progress(progress_callback, "grade", "검색된 공식 근거 관련성 및 안전성 검증 중...")
+    cfg = settings or get_settings()
+    threshold = _resolve_min_relevance_score(cfg)
+    max_evidence = cfg.retrieval.rerank_top_k
+
+    scored = [c for c in state.retrieved_chunks if c.score >= threshold]
+    scored.sort(key=lambda c: c.score, reverse=True)
+    relevant = scored[:max_evidence]
+    sufficient = len(relevant) > 0
+    top_score = relevant[0].score if relevant else 0.0
+
+    # 고신뢰(>= FAST_GUARD_PASS_SCORE)면 LLM 추가 호출 없이 빠른 통과
+    guard_mode = "fast_pass" if (sufficient and top_score >= FAST_GUARD_PASS_SCORE) else "score"
+
+    if (
+        sufficient
+        and enable_llm_grading
+        and llm_client is not None
+        and top_score < FAST_GUARD_PASS_SCORE
+    ):
+        guard_mode = "llm_guard"
+        try:
+            prompt = EVIDENCE_GRADING_PROMPT.format(
+                question=state.normalized_question or state.question,
+                chunks=format_context_blocks(relevant),
+            )
+            raw = llm_client.complete(
+                "당신은 응급처치 검색 근거의 관련성을 JSON으로 판정하는 검증기입니다.",
+                prompt,
+            )
+            parsed = _parse_grading_json(raw)
+            if parsed is not None:
+                ids = parsed.get("relevant_chunk_ids")
+                if isinstance(ids, list) and ids:
+                    id_set = {str(x) for x in ids}
+                    filtered = [c for c in relevant if c.chunk_id in id_set]
+                    if filtered:
+                        relevant = filtered
+                if isinstance(parsed.get("sufficient"), bool):
+                    sufficient = bool(parsed["sufficient"]) and len(relevant) > 0
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("LLM 기반 근거 평가 실패(유사도 기준 유지): %s", exc)
+
+    trace = list(state.trace_steps)
+    trace.append(
+        f"grade(mode={guard_mode}, relevant={len(relevant)}, top={top_score:.2f}, sufficient={sufficient})"
+    )
+
+    return {
+        "relevant_chunks": relevant,
+        "has_sufficient_evidence": sufficient,
+        "trace_steps": trace,
+    }
+
+
+def rewrite_query_node(
+    state: GraphState,
+    *,
+    settings: Settings | None = None,
+    llm_client: LLMClientProtocol | None = None,
+    progress_callback: ProgressCallback | None = None,
+) -> dict[str, Any]:
+    """근거 부족 시 `max_rewrite_loops` 한도 내에서 응급처치 검색 질의를 재작성합니다."""
+    _emit_progress(progress_callback, "rewrite", "검색 재현율 향상을 위해 질의 재작성 중...")
+    cfg = settings or get_settings()
+    next_count = state.rewrite_count + 1
+    base_q = state.normalized_question or state.question
+    previous_q = state.rewritten_question or base_q
+    rewritten = f"{base_q} 응급처치 증상 대처 119"
+
+    if llm_client is not None:
+        try:
+            prompt = QUERY_REWRITE_PROMPT.format(
+                question=base_q,
+                previous_query=previous_q,
+                reason="검색된 청크 중 관련성 기준을 충족하는 근거가 부족함",
+            )
+            candidate = llm_client.complete(
+                "당신은 한국어 응급처치 검색 쿼리를 최적화하는 도우미입니다.",
+                prompt,
+            ).strip()
+            candidate = candidate.splitlines()[0].strip().strip('"').strip("'")
+            if candidate:
+                rewritten = candidate
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("LLM 쿼리 재작성 실패(규칙 기반 재작성 사용): %s", exc)
+
+    logger.info(
+        "쿼리 재작성 수행: attempt=%d/%d",
+        next_count,
+        _resolve_max_rewrite_loops(cfg),
+    )
+    trace = list(state.trace_steps)
+    trace.append(f"rewrite(attempt={next_count})")
+    return {
+        "rewritten_question": rewritten,
+        "rewrite_count": next_count,
+        "trace_steps": trace,
+    }
+
+
+def refuse_answer_node(
+    state: GraphState,
+    *,
+    progress_callback: ProgressCallback | None = None,
+) -> dict[str, Any]:
+    """도메인 외(OOD) 또는 근거 부족 시 추측 없이 안전한 거절 응답을 반환합니다."""
+    _emit_progress(progress_callback, "refuse", "안전 정책에 따라 거절/폴백 응답 생성 중...")
+    trace = list(state.trace_steps)
+
+    if state.is_ood:
+        trace.append("refuse(OUT_OF_SCOPE)")
+        return {
+            "is_refused": True,
+            "refusal_reason": "OUT_OF_SCOPE",
+            "route_taken": "ood_block",
+            "answer": OUT_OF_DOMAIN_MESSAGE,
+            "citations": [],
+            "trace_steps": trace,
+        }
+
+    exc = InsufficientEvidenceError(
+        message="검색된 근거 청크가 충분하지 않아 답변을 거절합니다.",
+        user_message=DEFAULT_REFUSAL_MESSAGE,
+    )
+    trace.append("refuse(INSUFFICIENT_EVIDENCE)")
+    return {
+        "is_refused": True,
+        "refusal_reason": exc.code,
+        "route_taken": "refuse",
+        "answer": exc.user_message,
+        "citations": [],
+        "trace_steps": trace,
+    }
+
+
+def _build_extra_prompt_context(state: GraphState) -> str:
+    """정형 프로토콜·레드플래그·세션 환자 컨텍스트·직전 대화 요약을 프롬프트 보조 블록으로 조립합니다."""
+    blocks: list[str] = []
+
+    if state.patient_context:
+        ctx_items = [f"{k}: {v}" for k, v in state.patient_context.items() if v]
+        if ctx_items:
+            blocks.append("[환자/상황 컨텍스트]\n" + " | ".join(ctx_items))
+
+    if state.chat_history:
+        recent = state.chat_history[-4:]
+        hist_lines = [
+            f"- {t.get('role', 'user')}: {str(t.get('content', ''))[:160]}"
+            for t in recent
+            if str(t.get("content", "")).strip()
+        ]
+        if hist_lines:
+            blocks.append("[최근 대화 맥락]\n" + "\n".join(hist_lines))
+
+    if state.matched_protocols or state.red_flags:
+        proto_text = format_protocol_summary_for_prompt(state.matched_protocols, [])
+        rf_block = ""
+        if state.red_flags:
+            rf_block = "[탐지된 119 레드플래그]\n" + "\n".join(f"- {rf}" for rf in state.red_flags)
+        merged = "\n\n".join(part for part in (rf_block, proto_text) if part)
+        if merged:
+            blocks.append(merged)
+
+    if not blocks:
+        return ""
+    return "\n" + "\n\n".join(blocks) + "\n"
+
+
+def _build_extractive_fallback_answer(
+    state: GraphState,
+    citations: list[Citation],
+) -> str:
+    """LLM 미연결 또는 일시 오류 시 정형 프로토콜과 검색된 공식 근거를 결합해 안내합니다."""
+    question = state.normalized_question or state.question
+    lines: list[str] = []
+
+    if state.call_119:
+        lines.append("### 즉시 확인 / 119 신고 안내")
+        if state.red_flags:
+            for rf in state.red_flags[:2]:
+                lines.append(f"- **즉시 119 신고 필요:** {rf}")
+        else:
+            lines.append("- 위급한 응급상황에 해당할 수 있으므로 **즉시 119 신고**를 우선 고려하세요.")
+        lines.append("")
+
+    if state.matched_protocols:
+        proto = state.matched_protocols[0]
+        lines.append(f"### 단계별 응급처치 ({proto.get('title')})")
+        for idx, step in enumerate(proto.get("steps") or [], start=1):
+            lines.append(f"{idx}. {step}")
+        lines.append("")
+
+    if state.contraindications:
+        lines.append("### 주의 및 금기사항")
+        for item in state.contraindications[:4]:
+            lines.append(f"- {item}")
+        lines.append("")
+
+    lines.append(f"### [{state.model_mode}] '{question}' 공식 문서 근거 발췌")
+    for idx, cite in enumerate(citations[:3], start=1):
+        page_part = f" ({cite.page})" if cite.page else ""
+        lines.append(f"- [출처 {idx}] {cite.doc_name}{page_part}: {cite.snippet or ''}")
+
+    lines.append("\n※ 실제 위급 상황(의식 저하, 무호흡, 대량 출혈 등)에서는 즉시 119에 신고하세요.")
+    return "\n".join(lines)
+
+
+def generate_answer_node(
+    state: GraphState,
+    *,
+    settings: Settings | None = None,
+    llm_client: LLMClientProtocol | None = None,
+    progress_callback: ProgressCallback | None = None,
+) -> dict[str, Any]:
+    """확보된 근거 청크·정형 프로토콜과 OpenAI LLM으로 출처 기반 응급처치 답변을 생성합니다."""
+    _emit_progress(progress_callback, "generate", "공식 근거와 안전 프로토콜을 종합해 답변 생성 중...")
+    cfg = settings or get_settings()
+    evidence = state.relevant_chunks or state.retrieved_chunks
+
+    if not evidence:
+        return refuse_answer_node(state, progress_callback=progress_callback)
+
+    citations: list[Citation] = [chunk.to_citation() for chunk in evidence]
+    warnings = list(state.warnings)
+    fallback_used = state.fallback_used
+    question_text = state.normalized_question or state.question
+    trace = list(state.trace_steps)
+
+    active_llm = llm_client
+    if active_llm is None:
+        active_llm = build_llm_client(cfg, model_name=state.model_name)
+
+    if active_llm is not None:
+        context_text = format_context_blocks(evidence)
+        user_prompt = USER_GROUNDED_QA_TEMPLATE.format(
+            question=question_text,
+            extra_context=_build_extra_prompt_context(state),
+            context=context_text,
+        )
+        try:
+            answer_text = active_llm.complete(SYSTEM_GROUNDED_QA_PROMPT, user_prompt)
+            trace.append(f"generate(llm={state.model_name})")
+            return {
+                "is_refused": False,
+                "refusal_reason": None,
+                "route_taken": "rag",
+                "answer": answer_text,
+                "citations": citations,
+                "fallback_used": fallback_used,
+                "warnings": warnings,
+                "trace_steps": trace,
+            }
+        except (ConfigurationError, ModelInferenceError) as exc:
+            logger.warning("LLM 답변 생성 실패(근거 요약 폴백 전환): %s", exc.message)
+            warnings.append(exc.user_message)
+            fallback_used = True
+    else:
+        if cfg.runtime.app_env != "test":
+            warnings.append(
+                "유효한 OPENAI_API_KEY가 설정되지 않아 정형 프로토콜 + 공식 근거 요약으로 응답합니다. "
+                "(.env에 OPENAI_API_KEY를 설정하면 GPT 모델 답변이 생성됩니다.)"
+            )
+            fallback_used = True
+
+    answer_text = _build_extractive_fallback_answer(state, citations)
+    trace.append("generate(extractive_fallback)")
+    return {
+        "is_refused": False,
+        "refusal_reason": None,
+        "route_taken": "rag",
+        "answer": answer_text,
+        "citations": citations,
+        "fallback_used": fallback_used,
+        "warnings": warnings,
+        "trace_steps": trace,
+    }
+
+
+def route_after_grading(
+    state: GraphState,
+    *,
+    max_loops: int | None = None,
+) -> Literal["generate", "rewrite", "refuse"]:
+    """관련성 평가 결과와 재작성 횟수에 따라 다음 노드를 결정합니다."""
+    limit = max_loops if max_loops is not None else _resolve_max_rewrite_loops(get_settings())
+    if state.has_sufficient_evidence:
+        return "generate"
+    if state.rewrite_count < limit:
+        return "rewrite"
+    return "refuse"
+
+
+def build_qa_graph(
+    *,
+    settings: Settings | None = None,
+    mcp_client: MCPClientWrapper | None = None,
+    llm_client: LLMClientProtocol | None = None,
+    retriever: Any | None = None,
+    top_k: int | None = None,
+    enable_llm_grading: bool = False,
+    progress_callback: ProgressCallback | None = None,
+) -> Any:
+    """LangGraph 7노드 `StateGraph`를 구성해 컴파일된 그래프를 반환합니다."""
+    from langgraph.graph import END, START, StateGraph
+
+    cfg = settings or get_settings()
+    max_loops = _resolve_max_rewrite_loops(cfg)
+
+    graph = StateGraph(GraphState)
+    graph.add_node(
+        "normalize",
+        lambda s: normalize_query_node(s, progress_callback=progress_callback),
+    )
+    graph.add_node(
+        "ask_clarify",
+        lambda s: ask_clarify_node(s, progress_callback=progress_callback),
+    )
+    graph.add_node(
+        "retrieve",
+        lambda s: retrieve_documents_node(
+            s,
+            settings=cfg,
+            mcp_client=mcp_client,
+            retriever=retriever,
+            top_k=top_k,
+            progress_callback=progress_callback,
+        ),
+    )
+    graph.add_node(
+        "grade",
+        lambda s: grade_evidence_node(
+            s,
+            settings=cfg,
+            llm_client=llm_client,
+            enable_llm_grading=enable_llm_grading,
+            progress_callback=progress_callback,
+        ),
+    )
+    graph.add_node(
+        "rewrite",
+        lambda s: rewrite_query_node(
+            s,
+            settings=cfg,
+            llm_client=llm_client,
+            progress_callback=progress_callback,
+        ),
+    )
+    graph.add_node(
+        "generate",
+        lambda s: generate_answer_node(
+            s,
+            settings=cfg,
+            llm_client=llm_client,
+            progress_callback=progress_callback,
+        ),
+    )
+    graph.add_node(
+        "refuse",
+        lambda s: refuse_answer_node(s, progress_callback=progress_callback),
+    )
+
+    graph.add_edge(START, "normalize")
+    graph.add_conditional_edges(
+        "normalize",
+        route_entry_intent,
+        {
+            "ood": "refuse",
+            "clarify": "ask_clarify",
+            "retrieve": "retrieve",
+        },
+    )
+    graph.add_edge("ask_clarify", END)
+    graph.add_edge("retrieve", "grade")
+    graph.add_conditional_edges(
+        "grade",
+        lambda s: route_after_grading(s, max_loops=max_loops),
+        {
+            "generate": "generate",
+            "rewrite": "rewrite",
+            "refuse": "refuse",
+        },
+    )
+    graph.add_edge("rewrite", "retrieve")
+    graph.add_edge("generate", END)
+    graph.add_edge("refuse", END)
+
+    return graph.compile()
+
+
+def _run_without_langgraph(
+    initial_state: GraphState,
+    settings: Settings,
+    *,
+    mcp_client: MCPClientWrapper | None = None,
+    llm_client: LLMClientProtocol | None = None,
+    retriever: Any | None = None,
+    top_k: int | None = None,
+    enable_llm_grading: bool = False,
+    progress_callback: ProgressCallback | None = None,
+) -> GraphState:
+    """`langgraph` 패키지 미설치 환경에서도 동일 분기로 실행하는 폴백 루프입니다."""
+    state = initial_state.model_copy(
+        update=normalize_query_node(initial_state, progress_callback=progress_callback)
+    )
+    entry = route_entry_intent(state)
+    if entry == "ood":
+        return state.model_copy(update=refuse_answer_node(state, progress_callback=progress_callback))
+    if entry == "clarify":
+        return state.model_copy(update=ask_clarify_node(state, progress_callback=progress_callback))
+
+    max_loops = _resolve_max_rewrite_loops(settings)
+    while True:
+        state = state.model_copy(
+            update=retrieve_documents_node(
+                state,
+                settings=settings,
+                mcp_client=mcp_client,
+                retriever=retriever,
+                top_k=top_k,
+                progress_callback=progress_callback,
+            )
+        )
+        state = state.model_copy(
+            update=grade_evidence_node(
+                state,
+                settings=settings,
+                llm_client=llm_client,
+                enable_llm_grading=enable_llm_grading,
+                progress_callback=progress_callback,
+            )
+        )
+
+        decision = route_after_grading(state, max_loops=max_loops)
+        if decision == "rewrite":
+            state = state.model_copy(
+                update=rewrite_query_node(
+                    state,
+                    settings=settings,
+                    llm_client=llm_client,
+                    progress_callback=progress_callback,
+                )
+            )
+            continue
+        if decision == "refuse":
+            state = state.model_copy(
+                update=refuse_answer_node(state, progress_callback=progress_callback)
+            )
+            break
+        state = state.model_copy(
+            update=generate_answer_node(
+                state,
+                settings=settings,
+                llm_client=llm_client,
+                progress_callback=progress_callback,
+            )
+        )
+        break
+
+    return state
+
+
+def run_qa_graph(
+    query: UserQuery,
+    *,
+    settings: Settings | None = None,
+    mcp_client: MCPClientWrapper | None = None,
+    llm_client: LLMClientProtocol | None = None,
+    retriever: Any | None = None,
+    enable_llm_grading: bool = False,
+    progress_callback: ProgressCallback | None = None,
+) -> QAResponse:
+    """질의응답 그래프를 실행하고 표준 `QAResponse`를 반환합니다."""
+    cfg = settings or get_settings()
+    mode, model_name = _resolve_model_mode(query, cfg)
+    started = time.perf_counter()
+
+    effective_llm = llm_client
+    if effective_llm is None:
+        effective_llm = build_llm_client(cfg, model_name=model_name)
+
+    initial_state = GraphState(
+        question=query.question,
+        model_mode=mode,
+        model_name=model_name,
+        patient_context=dict(query.patient_context or {}),
+        chat_history=list(query.chat_history or []),
+    )
+
+    try:
+        try:
+            compiled = build_qa_graph(
+                settings=cfg,
+                mcp_client=mcp_client,
+                llm_client=effective_llm,
+                retriever=retriever,
+                top_k=query.top_k,
+                enable_llm_grading=enable_llm_grading,
+                progress_callback=progress_callback,
+            )
+            raw_final = compiled.invoke(initial_state)
+            final_state = (
+                raw_final
+                if isinstance(raw_final, GraphState)
+                else GraphState.model_validate(raw_final)
+            )
+        except ImportError:
+            logger.warning("langgraph 패키지가 없어 순차 폴백 실행기로 동작합니다.")
+            final_state = _run_without_langgraph(
+                initial_state,
+                cfg,
+                mcp_client=mcp_client,
+                llm_client=effective_llm,
+                retriever=retriever,
+                top_k=query.top_k,
+                enable_llm_grading=enable_llm_grading,
+                progress_callback=progress_callback,
+            )
+
+        elapsed_ms = round((time.perf_counter() - started) * 1000.0, 2)
+        answer_text = final_state.answer or resolve_fallback_message(
+            InsufficientEvidenceError("빈 응답 생성")
+        )
+        return QAResponse(
+            question=query.question,
+            answer=answer_text,
+            citations=final_state.citations,
+            is_refused=final_state.is_refused,
+            refusal_reason=final_state.refusal_reason,
+            emergency_level=final_state.emergency_level,
+            call_119=final_state.call_119,
+            needs_clarification=final_state.needs_clarification,
+            detected_situations=final_state.detected_situations,
+            red_flags=final_state.red_flags,
+            contraindications=final_state.contraindications,
+            route_taken=final_state.route_taken,
+            trace_steps=final_state.trace_steps,
+            model_mode=final_state.model_mode,
+            model_name=final_state.model_name,
+            used_mcp=final_state.used_mcp,
+            fallback_used=final_state.fallback_used,
+            latency_ms=elapsed_ms,
+            warnings=final_state.warnings,
+        )
+
+    except ProjectError as exc:
+        elapsed_ms = round((time.perf_counter() - started) * 1000.0, 2)
+        logger.error("RAG 그래프 실행 중 프로젝트 예외 [%s]: %s", exc.code, exc.message)
+        return QAResponse(
+            question=query.question,
+            answer=resolve_fallback_message(exc),
+            citations=[],
+            is_refused=True,
+            refusal_reason=exc.code,
+            route_taken="refuse",
+            model_mode=mode,
+            model_name=model_name,
+            used_mcp=False,
+            fallback_used=True,
+            latency_ms=elapsed_ms,
+            warnings=[exc.user_message],
+        )
+
+    except Exception as exc:  # noqa: BLE001
+        elapsed_ms = round((time.perf_counter() - started) * 1000.0, 2)
+        logger.exception("RAG 그래프 실행 중 예상치 못한 오류: %s", exc)
+        return QAResponse(
+            question=query.question,
+            answer=resolve_fallback_message(exc),
+            citations=[],
+            is_refused=True,
+            refusal_reason="UNEXPECTED_ERROR",
+            route_taken="refuse",
+            model_mode=mode,
+            model_name=model_name,
+            used_mcp=False,
+            fallback_used=True,
+            latency_ms=elapsed_ms,
+            warnings=["일시적인 시스템 오류가 발생했습니다."],
+        )

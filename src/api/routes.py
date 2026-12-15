@@ -1,0 +1,266 @@
+from __future__ import annotations
+
+import asyncio
+import json
+from queue import Empty, Queue
+import threading
+from typing import Any, AsyncIterator
+
+from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi.responses import StreamingResponse
+
+from config.settings import get_settings
+from src.api.schemas import ChatRequest, PatientContextUpdateRequest, TriageRequest
+from src.mcp_server.resources import (
+    get_catalog_resource_json,
+    get_red_flags_resource_json,
+    get_response_policy_json,
+)
+from src.mcp_server.tools import (
+    check_red_flags_tool,
+    get_cached_retriever,
+    get_emergency_protocol_tool,
+    search_documents_tool,
+)
+from src.rag.graph import ProgressCallback, run_qa_graph
+from src.rag.mcp_client import MCPClientWrapper
+from src.rag.schemas import QAResponse, UserQuery
+from src.services.session_store import SessionStore, get_session_store
+from src.utils.logger import get_logger
+
+logger = get_logger(__name__)
+
+router = APIRouter(prefix="/api/v1", tags=["first-aid-rag"])
+
+
+def _get_store(request: Request) -> SessionStore:
+    store = getattr(request.app.state, "session_store", None)
+    return store if isinstance(store, SessionStore) else get_session_store()
+
+
+def _execute_chat(
+    request: Request,
+    payload: ChatRequest,
+    *,
+    progress_callback: ProgressCallback | None = None,
+) -> QAResponse:
+    settings = get_settings()
+    store = _get_store(request)
+
+    session = store.get_or_create(payload.session_id)
+    merged_context = {**session.patient_context, **payload.patient_context}
+    history = store.get_chat_history(payload.session_id)
+
+    user_query = UserQuery(
+        question=payload.query,
+        model_mode=payload.model_mode,
+        top_k=payload.top_k,
+        session_id=payload.session_id,
+        patient_context=merged_context,
+        chat_history=history,
+    )
+
+    custom_runner = getattr(request.app.state, "qa_runner", None)
+    if callable(custom_runner):
+        if progress_callback is not None:
+            progress_callback("triage", "질문 분석 및 응급도 확인 중...")
+        response: QAResponse = custom_runner(user_query)
+    else:
+        injected_retriever = getattr(request.app.state, "retriever", None)
+        injected_llm = getattr(request.app.state, "llm_client", None)
+        injected_mcp = getattr(request.app.state, "mcp_client", None)
+
+        if injected_mcp is not None:
+            mcp_client = injected_mcp
+        elif payload.use_stdio_mcp:
+            mcp_client = None
+        else:
+            active_retriever = injected_retriever or get_cached_retriever(settings)
+            mcp_client = MCPClientWrapper(
+                config=settings.mcp,
+                tool_invoker=lambda tool, args: search_documents_tool(
+                    query=str(args.get("query") or ""),
+                    top_k=args.get("top_k"),
+                    source_type=args.get("source_type"),
+                    doc_id=args.get("doc_id"),
+                    doc_name=args.get("doc_name"),
+                    situation=args.get("situation"),
+                    settings=settings,
+                    retriever=active_retriever,
+                ),
+            )
+
+        response = run_qa_graph(
+            user_query,
+            settings=settings,
+            mcp_client=mcp_client,
+            llm_client=injected_llm,
+            retriever=injected_retriever,
+            enable_llm_grading=payload.enable_llm_grading,
+            progress_callback=progress_callback,
+        )
+
+    store.append_interaction(
+        payload.session_id,
+        question=payload.query,
+        answer=response.answer,
+        route_taken=response.route_taken,
+        emergency_level=response.emergency_level,
+        call_119=response.call_119,
+        latency_ms=response.latency_ms,
+    )
+    return response
+
+
+@router.get("/health")
+def health_check() -> dict[str, Any]:
+    """서버 상태, 벡터DB 준비 여부, 카탈로그 및 프로토콜 건수를 반환합니다."""
+    settings = get_settings()
+    catalog = json.loads(get_catalog_resource_json())
+    protocols = json.loads(get_red_flags_resource_json())
+    return {
+        "status": "ok",
+        "service": "first-aid-rag-mcp-api",
+        "env": settings.runtime.app_env,
+        "vector_db_ready": settings.retrieval.vector_db_path.exists(),
+        "collection_name": settings.retrieval.collection_name,
+        "embedding_model": settings.llm.embedding_model,
+        "llm_model": settings.llm.base_llm_model,
+        "openai_key_configured": settings.llm.has_valid_openai_api_key,
+        "catalog_documents": catalog.get("total_documents", 0),
+        "indexed_chunks": catalog.get("total_indexed_chunks", 0),
+        "protocol_count": protocols.get("protocol_count", 0),
+        "red_flag_count": protocols.get("red_flag_count", 0),
+    }
+
+
+@router.post("/chat", response_model=QAResponse)
+def chat_endpoint(payload: ChatRequest, request: Request) -> QAResponse:
+    """동기 RAG + MCP 응급처치 질의응답을 실행합니다."""
+    return _execute_chat(request, payload)
+
+
+@router.post("/chat/stream")
+async def chat_stream_endpoint(payload: ChatRequest, request: Request) -> StreamingResponse:
+    """LangGraph 노드 진행 상태와 최종 `QAResponse`를 SSE(`text/event-stream`)로 스트리밍합니다."""
+    event_queue: Queue[tuple[str, dict[str, Any]]] = Queue()
+
+    def _on_progress(stage: str, message: str) -> None:
+        event_queue.put(("status", {"stage": stage, "message": message}))
+
+    def _worker() -> None:
+        try:
+            response = _execute_chat(request, payload, progress_callback=_on_progress)
+            event_queue.put(("answer", response.model_dump()))
+        except Exception as exc:  # noqa: BLE001
+            logger.exception("SSE 스트리밍 처리 오류: %s", exc)
+            event_queue.put(
+                (
+                    "error",
+                    {"message": "응급처치 안내 처리 중 일시적인 오류가 발생했습니다. 위급 시 즉시 119에 신고하세요."},
+                )
+            )
+        finally:
+            event_queue.put(("done", {"status": "completed"}))
+
+    thread = threading.Thread(target=_worker, daemon=True)
+    thread.start()
+
+    async def _event_generator() -> AsyncIterator[str]:
+        while True:
+            try:
+                event_name, data = event_queue.get_nowait()
+            except Empty:
+                await asyncio.sleep(0.03)
+                continue
+
+            encoded = json.dumps(data, ensure_ascii=False)
+            yield f"event: {event_name}\ndata: {encoded}\n\n"
+            if event_name == "done":
+                break
+
+    return StreamingResponse(_event_generator(), media_type="text/event-stream")
+
+
+@router.post("/triage")
+def triage_endpoint(payload: TriageRequest) -> dict[str, Any]:
+    """LLM 호출 없이 119 레드플래그·응급도·되묻기·OOD 여부를 즉시 판정합니다."""
+    return check_red_flags_tool(payload.query, patient_context=payload.patient_context)
+
+
+@router.get("/protocols")
+def protocols_endpoint(
+    situation: str | None = Query(default=None, description="상황 코드(예: cpr, choking, burns)"),
+    query: str | None = Query(default=None, description="검색 키워드"),
+) -> dict[str, Any]:
+    """정형 응급 프로토콜 및 119 레드플래그 기준표를 조회합니다."""
+    if situation or query:
+        return get_emergency_protocol_tool(situation or query or "")
+    return json.loads(get_red_flags_resource_json())
+
+
+@router.get("/catalog")
+def catalog_endpoint() -> dict[str, Any]:
+    """등록된 공식 응급처치 원천 문서 카탈로그와 청크 통계를 조회합니다."""
+    return json.loads(get_catalog_resource_json())
+
+
+@router.get("/policy")
+def policy_endpoint() -> dict[str, Any]:
+    """근거 기반 응답 및 안전 정책을 조회합니다."""
+    return json.loads(get_response_policy_json())
+
+
+@router.get("/sessions/{session_id}")
+def get_session_endpoint(session_id: str, request: Request) -> dict[str, Any]:
+    """세션의 대화 이력과 등록된 환자·상황 컨텍스트를 조회합니다."""
+    store = _get_store(request)
+    rec = store.get(session_id)
+    if rec is None:
+        return {
+            "session_id": session_id,
+            "exists": False,
+            "patient_context": {},
+            "turns": [],
+        }
+    return {
+        "session_id": rec.session_id,
+        "exists": True,
+        "created_at": rec.created_at,
+        "updated_at": rec.updated_at,
+        "patient_context": rec.patient_context,
+        "turns": rec.turns,
+    }
+
+
+@router.put("/sessions/{session_id}/context")
+def update_session_context_endpoint(
+    session_id: str,
+    payload: PatientContextUpdateRequest,
+    request: Request,
+) -> dict[str, Any]:
+    """세션별 환자·상황 컨텍스트(연령대, 기저질환, 알레르기 등)를 등록·갱신합니다."""
+    store = _get_store(request)
+    rec = store.update_patient_context(session_id, payload.model_dump(exclude_unset=True))
+    return {
+        "session_id": rec.session_id,
+        "patient_context": rec.patient_context,
+        "updated_at": rec.updated_at,
+    }
+
+
+@router.delete("/sessions/{session_id}")
+def delete_session_endpoint(session_id: str, request: Request) -> dict[str, Any]:
+    """세션의 대화 이력과 환자 컨텍스트를 초기화합니다."""
+    store = _get_store(request)
+    deleted = store.delete(session_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="해당 세션을 찾을 수 없습니다.")
+    return {"session_id": session_id, "deleted": True}
+
+
+@router.get("/metrics")
+def metrics_endpoint(request: Request) -> dict[str, Any]:
+    """현재 서버 세션의 요청 수, 경로 분포, 평균 응답 시간 통계를 반환합니다."""
+    store = _get_store(request)
+    return store.get_metrics()
