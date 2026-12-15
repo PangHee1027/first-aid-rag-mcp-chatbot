@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any, Protocol
+from typing import Any, Callable, Protocol
 
 from config.settings import Settings, get_settings
 from src.utils.exceptions import ConfigurationError, ModelInferenceError
@@ -131,6 +131,90 @@ class OpenAIChatClient:
             logger.error("OpenAI API 호출 실패(model=%s): %s", self.model_name, exc)
             raise ModelInferenceError(
                 message=f"OpenAI 모델({self.model_name}) 호출 실패: {exc}",
+                details={"model_name": self.model_name},
+            ) from exc
+
+    @staticmethod
+    def _extract_chunk_text(content: Any) -> str:
+        if content is None:
+            return ""
+        if isinstance(content, str):
+            return content
+        if isinstance(content, list):
+            parts: list[str] = []
+            for part in content:
+                if isinstance(part, dict):
+                    parts.append(str(part.get("text", "")))
+                else:
+                    parts.append(str(part))
+            return "".join(parts)
+        return str(content)
+
+    def stream_complete(
+        self,
+        system_prompt: str,
+        user_prompt: str,
+        *,
+        on_token: Callable[[str], None] | None = None,
+    ) -> str:
+        """토큰 단위로 응답을 스트리밍하며 `on_token` 콜백으로 델타를 전달하고 전체 텍스트를 반환합니다."""
+        self._ensure_client()
+        collected: list[str] = []
+        try:
+            if self._backend == "langchain_openai":
+                from langchain_core.messages import HumanMessage, SystemMessage
+
+                stream_iter = self._client.stream(
+                    [
+                        SystemMessage(content=system_prompt),
+                        HumanMessage(content=user_prompt),
+                    ]
+                )
+                for chunk in stream_iter:
+                    delta = self._extract_chunk_text(getattr(chunk, "content", ""))
+                    if delta:
+                        collected.append(delta)
+                        if on_token is not None:
+                            on_token(delta)
+                text = "".join(collected).strip()
+                if not text:
+                    raise ModelInferenceError("OpenAI 모델이 빈 스트리밍 응답을 반환했습니다.")
+                return text
+
+            create_kwargs: dict[str, Any] = {
+                "model": self.model_name,
+                "temperature": self.temperature,
+                "stream": True,
+                "messages": [
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_prompt},
+                ],
+            }
+            if self.reasoning_effort is not None:
+                create_kwargs["reasoning_effort"] = self.reasoning_effort
+
+            stream_resp = self._client.chat.completions.create(**create_kwargs)
+            for chunk in stream_resp:
+                choices = getattr(chunk, "choices", None) or []
+                if not choices:
+                    continue
+                delta_obj = getattr(choices[0], "delta", None)
+                delta = getattr(delta_obj, "content", None) or ""
+                if delta:
+                    collected.append(delta)
+                    if on_token is not None:
+                        on_token(delta)
+            text = "".join(collected).strip()
+            if not text:
+                raise ModelInferenceError("OpenAI 모델이 빈 스트리밍 응답을 반환했습니다.")
+            return text
+
+        except (ConfigurationError, ModelInferenceError):
+            raise
+        except Exception as exc:  # noqa: BLE001
+            logger.error("OpenAI 스트리밍 API 호출 실패(model=%s): %s", self.model_name, exc)
+            raise ModelInferenceError(
+                message=f"OpenAI 모델({self.model_name}) 스트리밍 호출 실패: {exc}",
                 details={"model_name": self.model_name},
             ) from exc
 

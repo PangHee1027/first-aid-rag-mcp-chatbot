@@ -71,3 +71,58 @@ def test_bm25_and_hybrid_rrf_boosts_exact_medical_match_and_removes_noise() -> N
     assert all(item["id"] != "EXT-01_0002" for item in fused)
     assert fused[0]["id"] == "EXT-02_0004"
     assert compute_lexical_overlap("독사에 물렸을 때", docs[2]) == 0.0
+
+
+def test_single_situation_coherence_filter_prunes_cross_doc_noise_but_keeps_compound() -> None:
+    dense_hits = [
+        {
+            "id": "EXT-02_0004",
+            "document": "이물질에 의한 기도폐쇄 시 등 두드리기 5회를 시행합니다.",
+            "metadata": {"doc_id": "EXT-02", "source_doc": "기도폐쇄", "situation": ["choking"]},
+            "distance": 0.58,
+            "cosine_similarity": 0.42,
+        },
+        {
+            "id": "EXT-15_0001",
+            "document": "안외상으로 눈에 이물질이 박혔을 때는 절대 빼지 말고 안과로 이송합니다.",
+            "metadata": {"doc_id": "EXT-15", "source_doc": "안외상(천공 외상)", "situation": ["eye_trauma"]},
+            "distance": 0.56,
+            "cosine_similarity": 0.44,
+        },
+        {
+            "id": "EXT-15_0006",
+            "document": "안구 천공 외상 후에는 눈을 누르거나 비비지 말고 보호대로 덮어야 합니다.",
+            "metadata": {"doc_id": "EXT-15", "source_doc": "안외상(천공 외상)", "situation": ["eye_trauma"]},
+            "distance": 0.61,
+            "cosine_similarity": 0.39,
+        },
+        {
+            "id": "EXT-01_0084",
+            "document": "의식이 없고 호흡이 없으면 즉시 119에 신고하고 가슴압박을 시작합니다.",
+            "metadata": {"doc_id": "EXT-01", "source_doc": "2025년 한국 심폐소생술 가이드라인", "situation": ["cpr"]},
+            "distance": 0.62,
+            "cosine_similarity": 0.38,
+        },
+    ]
+
+    # 1) 단일 명확 상황(eye_trauma) -> EXT-15 청크가 2개 이상이므로 무관한 EXT-02(기도폐쇄) 제외
+    single = fuse_hybrid_results(
+        query="눈에 날카로운 이물질이 박혔는데 바로 빼내야 하나요?",
+        dense_hits=dense_hits,
+        bm25_hits=[],
+        detected_situations=["eye_trauma"],
+        top_k=3,
+    )
+    assert [item["metadata"]["doc_id"] for item in single] == ["EXT-15", "EXT-15"]
+
+    # 2) 복합 응급상황(eye_trauma + cpr) -> 두 상황의 공식 문서(EXT-15, EXT-01) 모두 보존
+    compound = fuse_hybrid_results(
+        query="눈에 유리가 박히고 의식이 없어 숨을 안 쉬어요",
+        dense_hits=dense_hits,
+        bm25_hits=[],
+        detected_situations=["eye_trauma", "cpr"],
+        top_k=4,
+    )
+    compound_docs = {item["metadata"]["doc_id"] for item in compound}
+    assert "EXT-15" in compound_docs
+    assert "EXT-01" in compound_docs

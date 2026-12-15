@@ -22,7 +22,7 @@ from src.mcp_server.tools import (
     get_emergency_protocol_tool,
     search_documents_tool,
 )
-from src.rag.graph import ProgressCallback, run_qa_graph
+from src.rag.graph import ProgressCallback, TokenCallback, run_qa_graph
 from src.rag.mcp_client import MCPClientWrapper
 from src.rag.schemas import QAResponse, UserQuery
 from src.services.session_store import SessionStore, get_session_store
@@ -43,6 +43,7 @@ def _execute_chat(
     payload: ChatRequest,
     *,
     progress_callback: ProgressCallback | None = None,
+    token_callback: TokenCallback | None = None,
 ) -> QAResponse:
     settings = get_settings()
     store = _get_store(request)
@@ -65,6 +66,8 @@ def _execute_chat(
         if progress_callback is not None:
             progress_callback("triage", "질문 분석 및 응급도 확인 중...")
         response: QAResponse = custom_runner(user_query)
+        if token_callback is not None and response.answer:
+            token_callback(response.answer)
     else:
         injected_retriever = getattr(request.app.state, "retriever", None)
         injected_llm = getattr(request.app.state, "llm_client", None)
@@ -102,6 +105,7 @@ def _execute_chat(
             retriever=injected_retriever,
             enable_llm_grading=payload.enable_llm_grading,
             progress_callback=progress_callback,
+            token_callback=token_callback,
         )
 
     store.append_interaction(
@@ -148,15 +152,24 @@ def chat_endpoint(payload: ChatRequest, request: Request) -> QAResponse:
 
 @router.post("/chat/stream")
 async def chat_stream_endpoint(payload: ChatRequest, request: Request) -> StreamingResponse:
-    """LangGraph 노드 진행 상태와 최종 `QAResponse`를 SSE(`text/event-stream`)로 스트리밍합니다."""
+    """LangGraph 노드 진행 상태, 실시간 LLM 토큰(`token`), 최종 `QAResponse`(`answer`)를 SSE로 스트리밍합니다."""
     event_queue: Queue[tuple[str, dict[str, Any]]] = Queue()
 
     def _on_progress(stage: str, message: str) -> None:
         event_queue.put(("status", {"stage": stage, "message": message}))
 
+    def _on_token(delta: str) -> None:
+        if delta:
+            event_queue.put(("token", {"delta": delta}))
+
     def _worker() -> None:
         try:
-            response = _execute_chat(request, payload, progress_callback=_on_progress)
+            response = _execute_chat(
+                request,
+                payload,
+                progress_callback=_on_progress,
+                token_callback=_on_token,
+            )
             event_queue.put(("answer", response.model_dump()))
         except Exception as exc:  # noqa: BLE001
             logger.exception("SSE 스트리밍 처리 오류: %s", exc)
@@ -177,7 +190,7 @@ async def chat_stream_endpoint(payload: ChatRequest, request: Request) -> Stream
             try:
                 event_name, data = event_queue.get_nowait()
             except Empty:
-                await asyncio.sleep(0.03)
+                await asyncio.sleep(0.01)
                 continue
 
             encoded = json.dumps(data, ensure_ascii=False)
@@ -185,7 +198,11 @@ async def chat_stream_endpoint(payload: ChatRequest, request: Request) -> Stream
             if event_name == "done":
                 break
 
-    return StreamingResponse(_event_generator(), media_type="text/event-stream")
+    return StreamingResponse(
+        _event_generator(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 @router.post("/triage")

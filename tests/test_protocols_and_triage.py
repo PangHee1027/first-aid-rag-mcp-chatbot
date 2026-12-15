@@ -108,3 +108,37 @@ def test_graph_entry_routes_ood_and_clarify_without_calling_retriever() -> None:
     # assess_triage가 정형 상황 코드를 반환하는지 확인
     t = assess_triage("열사병 응급처치 알려줘")
     assert "heat_illness" in t.detected_situations
+
+
+def test_colloquial_anaphylaxis_and_chest_pain_trigger_119_red_flags() -> None:
+    ana = assess_triage("땅콩을 먹고 온몸에 두드러기가 나면서 숨이 차고 목이 붓는 것 같아요.")
+    assert ana.call_119 is True
+    assert ana.emergency_level == "critical_119"
+    assert "anaphylaxis" in ana.detected_situations
+    assert any(rf.rule_id == "RF-06" for rf in ana.red_flags)
+
+    mi = assess_triage("가슴을 쥐어짜는 듯한 통증이 15분 넘게 계속되고 식은땀이 나요.")
+    assert mi.call_119 is True
+    assert mi.emergency_level == "critical_119"
+    assert "chest_pain" in mi.detected_situations
+    assert any(rf.rule_id == "RF-05" for rf in mi.red_flags)
+
+
+def test_substring_boundary_exclusions_prevent_false_red_flags() -> None:
+    # '코피가 멈추지'가 RF-04('피가 멈추지', 열상 대량출혈)로 오탐되지 않아야 함
+    nosebleed = assess_triage("코피가 멈추지 않는데 고개를 뒤로 젖히고 솜을 깊숙이 넣어도 되나요?")
+    assert nosebleed.call_119 is False
+    assert all(rf.rule_id != "RF-04" for rf in nosebleed.red_flags)
+    assert "epistaxis" in nosebleed.detected_situations
+    assert "bleeding" not in nosebleed.detected_situations
+
+    # 실제 외상 출혈('팔을 베여서 피가 멈추지 않아요')은 여전히 RF-04 정상 탐지
+    wound = assess_triage("팔을 베여서 피가 멈추지 않아요")
+    assert wound.call_119 is True
+    assert any(rf.rule_id == "RF-04" for rf in wound.red_flags)
+
+    # '눈에 이물질'이 기도폐쇄(choking)로 오탐되지 않고 안외상(eye_trauma)만 매칭
+    eye = assess_triage("작업하다가 눈에 날카로운 이물질이 박혔는데 바로 빼내야 하나요?")
+    assert eye.call_119 is True
+    assert "eye_trauma" in eye.detected_situations
+    assert "choking" not in eye.detected_situations

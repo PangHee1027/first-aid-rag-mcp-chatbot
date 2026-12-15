@@ -194,8 +194,10 @@ class Retriever:
             clinical_reviewed_only=clinical_reviewed_only,
         )
 
-        # 2. 공식 응급처치 용어 확장 질의는 초고속 BM25(<1ms)에만 적용해 CPU 이중 임베딩 지연 제거
+        # 2. 공식 응급처치 용어 확장 질의는 기본 BM25(<1ms)에 적용하고,
+        #    원질의 Dense 최상위 유사도가 낮을 때(<0.42, 구어체 증상 묘사 등)만 확장 Dense 조회를 보강
         expanded_bm25_hits: list[dict[str, Any]] = []
+        expanded_dense_hits: list[dict[str, Any]] = []
         if expand_query:
             expanded_q = expand_first_aid_query(query)
             if expanded_q:
@@ -206,6 +208,18 @@ class Retriever:
                     situation=situation,
                     clinical_reviewed_only=clinical_reviewed_only,
                 )
+                top_dense_cos = max(
+                    (float(h.get("cosine_similarity") or 0.0) for h in dense_hits),
+                    default=0.0,
+                )
+                if top_dense_cos < 0.42:
+                    expanded_dense_hits = self._dense_search(
+                        expanded_q,
+                        top_k=max(top_k * 2, 10),
+                        doc_id=doc_id,
+                        situation=situation,
+                        clinical_reviewed_only=clinical_reviewed_only,
+                    )
 
         # 3. 상황 메타데이터 탐지 (명시적 situation 없을 때 트리아지 결과 활용)
         detected_sits = [situation] if situation else assess_triage(query).detected_situations
@@ -215,7 +229,7 @@ class Retriever:
             query=query,
             dense_hits=dense_hits,
             bm25_hits=bm25_hits,
-            expanded_dense_hits=None,
+            expanded_dense_hits=expanded_dense_hits or None,
             expanded_bm25_hits=expanded_bm25_hits,
             detected_situations=detected_sits,
             top_k=top_k,

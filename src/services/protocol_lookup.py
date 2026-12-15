@@ -108,6 +108,9 @@ def detect_red_flags(
     matches: list[RedFlagMatch] = []
 
     for rule in data.get("red_flag_rules", []):
+        exclude_words = [str(e).lower() for e in rule.get("exclude_if_contains", [])]
+        if any(e and e in norm for e in exclude_words):
+            continue
         triggers = rule.get("triggers") or []
         for trigger in triggers:
             t_norm = str(trigger).lower()
@@ -153,6 +156,9 @@ def lookup_protocols(
 
     scored: list[tuple[int, dict[str, Any]]] = []
     for proto in protocols:
+        exclude_words = [str(e).lower() for e in proto.get("exclude_if_contains", [])]
+        if any(e and e in norm_q for e in exclude_words):
+            continue
         keywords = [str(k).lower() for k in proto.get("keywords", [])]
         hits = sum(1 for kw in keywords if kw and kw in norm_q)
         if hits > 0:

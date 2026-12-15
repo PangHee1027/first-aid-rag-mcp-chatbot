@@ -314,3 +314,109 @@ def test_graph_degrades_gracefully_when_llm_fails() -> None:
     assert "열상" in resp.answer
     assert len(resp.citations) == 1
     assert len(resp.warnings) >= 1
+
+
+def test_openai_embedding_fast_pass_skips_llm_grading_only_when_protocol_matches() -> None:
+    openai_cfg = Settings(
+        llm=LLMConfig(
+            openai_api_key="test-key",
+            base_llm_model="gpt-6-luna",
+            embedding_model="text-embedding-3-large",
+        ),
+        retrieval=RetrievalConfig(
+            min_relevance_score=0.25,
+            max_rewrite_loops=1,
+        ),
+        mcp=MCPConfig(enabled=True),
+        runtime=RuntimeConfig(app_env="test"),
+    )
+
+    # 1) 정형 프로토콜 매칭(화상) + score=0.45 + lexical_overlap=0.35 -> fast_pass (LLM 1회 호출)
+    burn_mcp = _StubMCPClient(
+        {
+            "chunks": [
+                {
+                    "chunk_id": "EXT-03_0005_burn",
+                    "text": "화상 부위는 흐르는 찬물로 20분 이상 식히고 물집은 터뜨리지 않습니다.",
+                    "doc_name": "화상",
+                    "source_type": "external",
+                    "score": 0.45,
+                    "metadata": {"lexical_overlap": 0.35, "rrf_score": 0.05},
+                }
+            ]
+        }
+    )
+    llm_fast = _StubLLMClient("흐르는 찬물로 식히고 물집은 터뜨리지 마세요. [출처 1] 화상")
+    resp_fast = run_qa_graph(
+        UserQuery(question="화상 물집을 터뜨려도 되나요?"),
+        settings=openai_cfg,
+        mcp_client=burn_mcp,
+        llm_client=llm_fast,
+    )
+    assert resp_fast.is_refused is False
+    assert len(llm_fast.calls) == 1
+    assert any("mode=fast_pass" in step for step in resp_fast.trace_steps)
+
+    # 2) 미보유 응급주제(해파리 쏘임, matched_protocols=[]) + score=0.45 -> 반드시 llm_guard 실행 후 거절
+    jellyfish_mcp = _StubMCPClient(
+        {
+            "chunks": [
+                {
+                    "chunk_id": "EXT-13_0001_animal",
+                    "text": "벌에 쏘였을 때는 침을 제거하고 냉찜질을 합니다.",
+                    "doc_name": "동물 및 곤충에 의한 응급상황",
+                    "source_type": "external",
+                    "score": 0.45,
+                    "metadata": {"lexical_overlap": 0.20, "rrf_score": 0.04},
+                }
+            ]
+        }
+    )
+    llm_guard = _StubLLMClient('{"sufficient": false, "relevant_chunk_ids": [], "reason": "해파리 쏘임 직접 근거 없음"}')
+    resp_refuse = run_qa_graph(
+        UserQuery(question="해파리에 쏘였을 때 응급처치 알려줘"),
+        settings=openai_cfg,
+        mcp_client=jellyfish_mcp,
+        llm_client=llm_guard,
+    )
+    assert resp_refuse.is_refused is True
+    assert resp_refuse.refusal_reason == "INSUFFICIENT_EVIDENCE"
+    assert len(llm_guard.calls) == 1
+    assert any("mode=llm_guard" in step for step in resp_refuse.trace_steps)
+
+
+def test_graph_streams_tokens_via_token_callback() -> None:
+    class _StreamingStubLLM(_StubLLMClient):
+        def stream_complete(self, system_prompt: str, user_prompt: str, *, on_token=None) -> str:
+            self.calls.append((system_prompt, user_prompt))
+            tokens = ["흐르는 ", "찬물로 ", "식히세요. ", "[출처 1] 화상"]
+            for tok in tokens:
+                if on_token is not None:
+                    on_token(tok)
+            return "".join(tokens)
+
+    cfg = _build_test_settings()
+    stub_mcp = _StubMCPClient(
+        {
+            "chunks": [
+                {
+                    "chunk_id": "EXT-03_0005_abcd",
+                    "text": "화상 부위는 흐르는 찬물로 식힙니다.",
+                    "doc_name": "화상",
+                    "source_type": "external",
+                    "score": 0.88,
+                }
+            ]
+        }
+    )
+    received_tokens: list[str] = []
+    resp = run_qa_graph(
+        UserQuery(question="화상 응급처치 방법 알려줘"),
+        settings=cfg,
+        mcp_client=stub_mcp,
+        llm_client=_StreamingStubLLM(),
+        token_callback=received_tokens.append,
+    )
+    assert resp.is_refused is False
+    assert received_tokens == ["흐르는 ", "찬물로 ", "식히세요. ", "[출처 1] 화상"]
+    assert resp.answer == "흐르는 찬물로 식히세요. [출처 1] 화상"

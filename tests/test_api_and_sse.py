@@ -39,6 +39,14 @@ class _FakeLLM:
         _ = (system_prompt, user_prompt)
         return "흐르는 찬물로 20분 이상 식히고 물집은 터뜨리지 마세요. [출처 1] 화상"
 
+    def stream_complete(self, system_prompt: str, user_prompt: str, *, on_token=None) -> str:
+        _ = (system_prompt, user_prompt)
+        parts = ["흐르는 찬물로 ", "20분 이상 식히고 ", "물집은 터뜨리지 마세요. [출처 1] 화상"]
+        for part in parts:
+            if on_token is not None:
+                on_token(part)
+        return "".join(parts)
+
 
 def _make_client() -> TestClient:
     app = create_app()
@@ -131,8 +139,11 @@ def test_chat_sse_stream_and_session_lifecycle() -> None:
 
     event_names = [e[0] for e in events]
     assert "status" in event_names
+    assert "token" in event_names
     assert "answer" in event_names
     assert event_names[-1] == "done"
+    streamed_text = "".join(data.get("delta", "") for name, data in events if name == "token")
+    assert "터뜨리지 마세요" in streamed_text
 
     # 세션 이력 확인
     sess = client.get("/api/v1/sessions/demo_sess")

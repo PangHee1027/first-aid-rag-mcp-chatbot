@@ -7,7 +7,7 @@ import httpx
 
 from config.settings import get_settings
 from src.mcp_server.tools import get_cached_retriever, search_documents_tool
-from src.rag.graph import ProgressCallback, run_qa_graph
+from src.rag.graph import ProgressCallback, TokenCallback, run_qa_graph
 from src.rag.mcp_client import MCPClientWrapper
 from src.rag.schemas import QAResponse, UserQuery
 
@@ -48,6 +48,7 @@ def run_local_pipeline(
     retriever_loader: Any | None = None,
     enable_llm_grading: bool = True,
     progress_callback: ProgressCallback | None = None,
+    token_callback: TokenCallback | None = None,
 ) -> QAResponse:
     """Streamlit에서 직접 LangGraph + MCP + ChromaDB 파이프라인을 실행합니다."""
     settings = get_settings()
@@ -59,6 +60,7 @@ def run_local_pipeline(
             retriever=retriever,
             enable_llm_grading=enable_llm_grading,
             progress_callback=progress_callback,
+            token_callback=token_callback,
         )
 
     mcp_client = build_inprocess_mcp_client(
@@ -72,6 +74,7 @@ def run_local_pipeline(
         retriever=retriever,
         enable_llm_grading=enable_llm_grading,
         progress_callback=progress_callback,
+        token_callback=token_callback,
     )
 
 
@@ -80,11 +83,12 @@ def run_fastapi_sse_pipeline(
     *,
     api_base_url: str = "http://127.0.0.1:8000",
     use_stdio_mcp: bool = False,
-    enable_llm_grading: bool = False,
+    enable_llm_grading: bool = True,
     progress_callback: ProgressCallback | None = None,
+    token_callback: TokenCallback | None = None,
     timeout_sec: float = 90.0,
 ) -> QAResponse:
-    """FastAPI `POST /api/v1/chat/stream` SSE 엔드포인트를 호출해 진행 상태와 응답을 수신합니다."""
+    """FastAPI `POST /api/v1/chat/stream` SSE 엔드포인트를 호출해 진행 상태, 실시간 토큰, 최종 응답을 수신합니다."""
     url = f"{api_base_url.rstrip('/')}/api/v1/chat/stream"
     body = {
         "query": query.question,
@@ -120,6 +124,10 @@ def run_fastapi_sse_pipeline(
                             str(parsed.get("stage") or "running"),
                             str(parsed.get("message") or ""),
                         )
+                    elif current_event == "token" and token_callback is not None:
+                        delta = str(parsed.get("delta") or "")
+                        if delta:
+                            token_callback(delta)
                     elif current_event == "answer":
                         answer_payload = parsed
                     elif current_event == "error":

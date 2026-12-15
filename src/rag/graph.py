@@ -42,9 +42,28 @@ from src.utils.logger import get_logger
 logger = get_logger(__name__)
 
 ProgressCallback = Callable[[str, str], None]
+TokenCallback = Callable[[str], None]
 
 # 고신뢰 유사도 이상이면 LLM 근거 판정을 생략하고 즉시 통과 (레이턴시 최적화)
 FAST_GUARD_PASS_SCORE = 0.60
+# OpenAI text-embedding-3-* 계열은 코사인 유사도 분포가 다소 좁아(유효 매칭 0.38~0.62)
+# 정형 프로토콜 매칭 + 어휘 일치가 확인된 경우에 한해 보정 임계값을 적용한다.
+FAST_GUARD_PASS_SCORE_OPENAI = 0.40
+
+
+def _resolve_fast_guard_threshold(settings: Settings) -> float:
+    model = (settings.llm.embedding_model or "").strip().lower()
+    if model.startswith("text-embedding-") or model.startswith("openai/"):
+        return FAST_GUARD_PASS_SCORE_OPENAI
+    return FAST_GUARD_PASS_SCORE
+
+
+def _emit_token(callback: TokenCallback | None, delta: str) -> None:
+    if callback is not None and delta:
+        try:
+            callback(delta)
+        except Exception:  # noqa: BLE001
+            pass
 
 
 def _emit_progress(callback: ProgressCallback | None, stage: str, message: str) -> None:
@@ -297,11 +316,21 @@ def grade_evidence_node(
     top_lex = max((float(c.metadata.get("lexical_overlap", 0.0)) for c in relevant), default=0.0)
     has_hybrid_meta = any("lexical_overlap" in c.metadata for c in relevant)
 
-    # 고신뢰(>= 0.60)이면서 (정형 프로토콜 매칭 OR 어휘 직접 일치 >= 0.25 OR 테스트 스텁)이면 빠른 통과
-    can_fast_pass = (
-        sufficient
-        and top_score >= FAST_GUARD_PASS_SCORE
-        and (bool(state.matched_protocols) or top_lex >= 0.25 or not has_hybrid_meta)
+    fast_threshold = _resolve_fast_guard_threshold(cfg)
+    # 1) 기본 고신뢰(>= 0.60) + (정형 프로토콜 OR 어휘 일치 >= 0.25 OR 테스트 스텁)
+    # 2) OpenAI 임베딩 보정 구간(>= 0.40): 정형 프로토콜 매칭 + 어휘 일치(>= 0.15)가 모두 확인된 경우만 고속 통과
+    #    (미보유 응급주제는 matched_protocols=[]이므로 계속 엄격 LLM 검증을 거친다.)
+    can_fast_pass = sufficient and (
+        (
+            top_score >= FAST_GUARD_PASS_SCORE
+            and (bool(state.matched_protocols) or top_lex >= 0.25 or not has_hybrid_meta)
+        )
+        or (
+            fast_threshold < FAST_GUARD_PASS_SCORE
+            and top_score >= fast_threshold
+            and bool(state.matched_protocols)
+            and (top_lex >= 0.15 or not has_hybrid_meta)
+        )
     )
     guard_mode = "fast_pass" if can_fast_pass else "score"
 
@@ -510,6 +539,7 @@ def generate_answer_node(
     settings: Settings | None = None,
     llm_client: LLMClientProtocol | None = None,
     progress_callback: ProgressCallback | None = None,
+    token_callback: TokenCallback | None = None,
 ) -> dict[str, Any]:
     """확보된 근거 청크·정형 프로토콜과 OpenAI LLM으로 출처 기반 응급처치 답변을 생성합니다."""
     _emit_progress(progress_callback, "generate", "공식 근거와 안전 프로토콜을 종합해 답변 생성 중...")
@@ -537,7 +567,15 @@ def generate_answer_node(
             context=context_text,
         )
         try:
-            answer_text = active_llm.complete(SYSTEM_GROUNDED_QA_PROMPT, user_prompt)
+            if token_callback is not None and hasattr(active_llm, "stream_complete"):
+                answer_text = active_llm.stream_complete(  # type: ignore[attr-defined]
+                    SYSTEM_GROUNDED_QA_PROMPT,
+                    user_prompt,
+                    on_token=lambda d: _emit_token(token_callback, d),
+                )
+            else:
+                answer_text = active_llm.complete(SYSTEM_GROUNDED_QA_PROMPT, user_prompt)
+                _emit_token(token_callback, answer_text)
             trace.append(f"generate(llm={state.model_name})")
             return {
                 "is_refused": False,
@@ -598,6 +636,7 @@ def build_qa_graph(
     top_k: int | None = None,
     enable_llm_grading: bool = True,
     progress_callback: ProgressCallback | None = None,
+    token_callback: TokenCallback | None = None,
 ) -> Any:
     """LangGraph 7노드 `StateGraph`를 구성해 컴파일된 그래프를 반환합니다."""
     from langgraph.graph import END, START, StateGraph
@@ -651,6 +690,7 @@ def build_qa_graph(
             settings=cfg,
             llm_client=llm_client,
             progress_callback=progress_callback,
+            token_callback=token_callback,
         ),
     )
     graph.add_node(
@@ -696,6 +736,7 @@ def _run_without_langgraph(
     top_k: int | None = None,
     enable_llm_grading: bool = True,
     progress_callback: ProgressCallback | None = None,
+    token_callback: TokenCallback | None = None,
 ) -> GraphState:
     """`langgraph` 패키지 미설치 환경에서도 동일 분기로 실행하는 폴백 루프입니다."""
     state = initial_state.model_copy(
@@ -751,6 +792,7 @@ def _run_without_langgraph(
                 settings=settings,
                 llm_client=llm_client,
                 progress_callback=progress_callback,
+                token_callback=token_callback,
             )
         )
         break
@@ -767,6 +809,7 @@ def run_qa_graph(
     retriever: Any | None = None,
     enable_llm_grading: bool = True,
     progress_callback: ProgressCallback | None = None,
+    token_callback: TokenCallback | None = None,
 ) -> QAResponse:
     """질의응답 그래프를 실행하고 표준 `QAResponse`를 반환합니다."""
     cfg = settings or get_settings()
@@ -795,6 +838,7 @@ def run_qa_graph(
                 top_k=query.top_k,
                 enable_llm_grading=enable_llm_grading,
                 progress_callback=progress_callback,
+                token_callback=token_callback,
             )
             raw_final = compiled.invoke(initial_state)
             final_state = (
@@ -813,6 +857,7 @@ def run_qa_graph(
                 top_k=query.top_k,
                 enable_llm_grading=enable_llm_grading,
                 progress_callback=progress_callback,
+                token_callback=token_callback,
             )
 
         elapsed_ms = round((time.perf_counter() - started) * 1000.0, 2)

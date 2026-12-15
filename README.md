@@ -2,7 +2,7 @@
 
 질병관리청 **2025년 한국 심폐소생술 가이드라인** 및 **국가건강정보포털 공식 자료 17종(1,050청크)**과 **정형 119 응급 프로토콜(20종 · 레드플래그 9종)**을 결합해, 환각을 최소화하고 근거 기반으로 응급처치를 안내하는 **LangGraph + MCP + FastAPI + Streamlit** 질의응답 시스템입니다.
 
-> **핵심 지표:** 공식 원천 문서 **17종** · ChromaDB **1,050청크** (`text-embedding-3-large`) + 한국어 BM25/RRF 하이브리드 · `gpt-6-luna` (`reasoning_effort="none"`) · 정형 프로토콜 **20종** / 119 레드플래그 **9종** · `pytest` **57/57 통과(100%)** · 확장 **32문항 E2E 30/32 통과(93.75%, 평균 3.65초)**
+> **핵심 지표:** 공식 원천 문서 **17종** · ChromaDB **1,050청크** (`text-embedding-3-large`) + 한국어 BM25/RRF 하이브리드 · `gpt-6-luna` (`reasoning_effort="none"`) · 정형 프로토콜 **20종** / 119 레드플래그 **9종** · `pytest` **62/62 통과(100%)** · 확장 **32문항 E2E 32/32 통과(100%, 평균 2.73초 · 웜 TTFT 0.85초)**
 
 ---
 
@@ -44,7 +44,7 @@
 | **공식 근거 기반 RAG + 출처 표기** | OpenAI `text-embedding-3-large` + 한국어 `BM25/RRF` 하이브리드 + ChromaDB(**1,050청크**) 검색 결과와 정형 프로토콜을 결합해 `[출처 N] 문서명`과 함께 답변 |
 | **절대 금기사항 경고** | 경련 환자 억제 금지, 화상 물집 터뜨리기 금지, 의식 없는 환자 수분 금지 등 금기 행동을 별도 경고 |
 | **MCP 서버 연동 (인프로세스 / `stdio`)** | Tool 4종(`search_documents`, `get_document_metadata`, `check_red_flags`, `get_emergency_protocol`) · Resource 4종 제공 |
-| **FastAPI + SSE 스트리밍 + 멀티턴 세션** | `/api/v1/chat`, `/chat/stream`(SSE 단계별 진행 표시), `/triage`, `/protocols`, 세션별 환자 컨텍스트(연령·지병·알레르기) 관리 |
+| **FastAPI + SSE 토큰 스트리밍 + 멀티턴 세션** | `/api/v1/chat`, `/chat/stream`(SSE 단계 진행 + **실시간 토큰 스트리밍, 웜 TTFT 0.85초**), `/triage`, `/protocols`, 세션별 환자 컨텍스트 관리 |
 | **멀티뷰 Streamlit 웹 UI + 대화형 CLI** | 4개 탭(홈·119 빠른 대응 / AI 응급 상담 / 공식 가이드·금기 사전 / 평가·성능 대시보드) 및 `scripts/chat_cli.py` 제공 |
 
 ---
@@ -173,7 +173,7 @@ flowchart TB
 │   ├── services/               # 정형 프로토콜 조회(Triage), 멀티턴 세션 스토어
 │   ├── utils/                  # 민감정보 마스킹 로거, 예외·폴백 계층
 │   └── vectorstore/            # ChromaVectorStore (Windows 비-ASCII HNSW 호환)
-└── tests/                      # 57개 단위·통합·API·SSE 테스트
+└── tests/                      # 62개 단위·통합·API·SSE 테스트
 ```
 
 ---
@@ -207,7 +207,7 @@ python scripts/run_rag_mcp_demo.py --mode mcp-check
 |---|---|---|
 | `GET` | `/api/v1/health` | 서버·ChromaDB·카탈로그·프로토콜·OpenAI 키 상태 확인 |
 | `POST` | `/api/v1/chat` | 멀티턴 RAG + MCP 응급처치 질의응답 (`QAResponse`) |
-| `POST` | `/api/v1/chat/stream` | LangGraph 진행 단계(`status` → `answer` → `done`) SSE 스트리밍 |
+| `POST` | `/api/v1/chat/stream` | LangGraph 진행 단계(`status`) → 실시간 LLM 토큰(`token`) → 최종 응답(`answer`) → `done` SSE 스트리밍 |
 | `POST` | `/api/v1/triage` | LLM 호출 없는 초고속 119 레드플래그·되묻기·OOD 판정 |
 | `GET` | `/api/v1/protocols` | 정형 응급 프로토콜 20종·레드플래그 9종 조회 (`?situation=cpr`) |
 | `GET` | `/api/v1/catalog` | 공식 원천 문서 카탈로그 17종 및 청크 통계 조회 |
@@ -220,12 +220,13 @@ python scripts/run_rag_mcp_demo.py --mode mcp-check
 
 | 검증 항목 | 실행 명령 | 결과 |
 |---|---|---|
-| **전체 단위·통합·API·SSE 테스트** | `pytest tests -v` | **57 / 57 PASS (100%)** |
+| **전체 단위·통합·API·SSE 테스트** | `pytest tests -v` | **62 / 62 PASS (100%)** |
 | **Golden QA 검색 평가 (12문항)** | `python -m src.evaluation.run_eval` | **Hit@5 · Recall@5 = 1.000 · MRR = 0.896** |
-| **32문항 확장 실측 E2E 평가 (`gpt-6-luna`)** | `python scripts/run_e2e_eval.py` | **30 / 32 PASS (93.75%) · 평균 3.65s** |
+| **32문항 확장 실측 E2E 평가 (`gpt-6-luna`)** | `python scripts/run_e2e_eval.py` | **32 / 32 PASS (100.0%) · 평균 2.73s** |
+| **실시간 SSE 토큰 스트리밍 (TTFT)** | `POST /api/v1/chat/stream` | **웜 TTFT 0.85~1.30s · 전체 완료 2.52~2.93s** |
 | **MCP `stdio` 서버 연동 점검** | `python scripts/run_rag_mcp_demo.py --mode mcp-check` | **PASS (`source=mcp`, 17종/1,050청크)** |
 
-- **경로별 실측 응답 속도:** 즉시 트리아지 **11.9ms** · 모호 조건 되묻기 **16.5ms** · 미보유 응급주제 거절 **1.34s** · 일반/레드플래그 RAG + `gpt-6-luna` 웜 호출 **3.3~3.9s** (세부 내용은 [docs/04_test_report.md](docs/04_test_report.md) 참조).
+- **경로별 실측 응답 속도:** 즉시 트리아지 **11.9ms** · 모호 조건 되묻기 **5.2ms** · 미보유 응급주제 거절 **1.45~1.66s** · 일반/레드플래그 RAG 웜 호출 **TTFT 0.85~1.30s / 전체 2.52~2.93s** (세부 내용은 [docs/04_test_report.md](docs/04_test_report.md) 참조).
 
 ---
 

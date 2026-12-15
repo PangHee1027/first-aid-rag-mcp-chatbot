@@ -17,7 +17,7 @@ from app.backend_adapter import run_fastapi_sse_pipeline, run_local_pipeline
 from config.settings import get_settings
 from src.mcp_server.resources import get_catalog_resource_json
 from src.mcp_server.tools import get_cached_retriever
-from src.rag.graph import ProgressCallback
+from src.rag.graph import ProgressCallback, TokenCallback
 from src.rag.schemas import Citation, ModelMode, QAResponse, UserQuery
 from src.services.protocol_lookup import load_emergency_protocols
 from src.utils.exceptions import (
@@ -80,6 +80,7 @@ def _default_qa_runner(
     retriever_loader: Any | None = None,
     enable_llm_grading: bool = True,
     progress_callback: ProgressCallback | None = None,
+    token_callback: TokenCallback | None = None,
 ) -> QAResponse:
     return run_local_pipeline(
         query,
@@ -88,6 +89,7 @@ def _default_qa_runner(
         retriever_loader=retriever_loader,
         enable_llm_grading=enable_llm_grading,
         progress_callback=progress_callback,
+        token_callback=token_callback,
     )
 
 
@@ -345,71 +347,85 @@ def _render_chat_tab(
         if scen_cols[idx].button(label, key=f"demo_scen_{idx}", use_container_width=True):
             triggered_question = q_text
 
-    # 기존 멀티턴 대화 이력 렌더링
-    for entry in st.session_state["chat_messages"]:
-        with st.chat_message("user"):
-            st.write(entry["question"])
-        with st.chat_message("assistant"):
-            _render_response_card(entry["response"])
+    # 대화 메시지는 전용 컨테이너에 렌더링해 새 메시지가 항상 하단 고정 입력창 위에 표시되도록 보장
+    messages_container = st.container()
+    with messages_container:
+        for entry in st.session_state["chat_messages"]:
+            with st.chat_message("user"):
+                st.write(entry["question"])
+            with st.chat_message("assistant"):
+                _render_response_card(entry["response"])
 
+    # 최상위 컨텍스트에서 호출해야 Streamlit이 입력창을 브라우저 최하단에 자동 고정함
     chat_input_val = st.chat_input("응급처치 질문을 입력하세요 (예: 화상 물집 대처 방법)")
     active_question = triggered_question or chat_input_val
 
     if active_question:
-        with st.chat_message("user"):
-            st.write(active_question)
-
         history_for_model: list[dict[str, str]] = []
         for entry in st.session_state["chat_messages"][-6:]:
             history_for_model.append({"role": "user", "content": entry["question"]})
             history_for_model.append({"role": "assistant", "content": entry["response"].answer})
 
-        with st.chat_message("assistant"):
-            status_box = st.status("응급도 선분류 및 공식 근거 검색 중...", expanded=False)
+        with messages_container:
+            with st.chat_message("user"):
+                st.write(active_question)
 
-            def _on_progress(stage: str, msg: str) -> None:
-                status_box.write(f"**[{stage}]** {msg}")
+            with st.chat_message("assistant"):
+                status_box = st.status("응급도 선분류 및 공식 근거 검색 중...", expanded=False)
+                stream_placeholder = st.empty()
+                streamed_chunks: list[str] = []
 
-            active_runner = runner
-            if active_runner is None:
-                if execution_mode == "fastapi_sse":
-                    def _api_runner(q: UserQuery) -> QAResponse:
-                        return run_fastapi_sse_pipeline(
-                            q,
-                            api_base_url=api_base_url,
-                            enable_llm_grading=enable_llm_grading,
-                            progress_callback=_on_progress,
-                        )
-                    active_runner = _api_runner
-                else:
-                    use_stdio = execution_mode == "stdio_mcp"
+                def _on_progress(stage: str, msg: str) -> None:
+                    status_box.write(f"**[{stage}]** {msg}")
 
-                    def _local_runner(q: UserQuery) -> QAResponse:
-                        return _default_qa_runner(
-                            q,
-                            use_stdio_mcp=use_stdio,
-                            retriever_loader=None if use_stdio else _load_streamlit_retriever,
-                            enable_llm_grading=enable_llm_grading,
-                            progress_callback=_on_progress,
-                        )
-                    active_runner = _local_runner
+                def _on_token(delta: str) -> None:
+                    if delta:
+                        streamed_chunks.append(delta)
+                        stream_placeholder.markdown("".join(streamed_chunks) + "▌")
 
-            response = execute_qa_with_guard(
-                active_question,
-                model_mode="base",
-                runner=active_runner,
-                max_query_length=get_settings().runtime.max_query_length,
-                top_k=top_k,
-                session_id="streamlit_session",
-                patient_context=patient_context,
-                chat_history=history_for_model,
-            )
-            status_box.update(
-                label=f"완료 ({response.route_taken} · {(response.latency_ms or 0.0):.0f}ms)",
-                state="complete",
-                expanded=False,
-            )
-            _render_response_card(response)
+                active_runner = runner
+                if active_runner is None:
+                    if execution_mode == "fastapi_sse":
+                        def _api_runner(q: UserQuery) -> QAResponse:
+                            return run_fastapi_sse_pipeline(
+                                q,
+                                api_base_url=api_base_url,
+                                enable_llm_grading=enable_llm_grading,
+                                progress_callback=_on_progress,
+                                token_callback=_on_token,
+                            )
+                        active_runner = _api_runner
+                    else:
+                        use_stdio = execution_mode == "stdio_mcp"
+
+                        def _local_runner(q: UserQuery) -> QAResponse:
+                            return _default_qa_runner(
+                                q,
+                                use_stdio_mcp=use_stdio,
+                                retriever_loader=None if use_stdio else _load_streamlit_retriever,
+                                enable_llm_grading=enable_llm_grading,
+                                progress_callback=_on_progress,
+                                token_callback=_on_token,
+                            )
+                        active_runner = _local_runner
+
+                response = execute_qa_with_guard(
+                    active_question,
+                    model_mode="base",
+                    runner=active_runner,
+                    max_query_length=get_settings().runtime.max_query_length,
+                    top_k=top_k,
+                    session_id="streamlit_session",
+                    patient_context=patient_context,
+                    chat_history=history_for_model,
+                )
+                stream_placeholder.empty()
+                status_box.update(
+                    label=f"완료 ({response.route_taken} · {(response.latency_ms or 0.0):.0f}ms)",
+                    state="complete",
+                    expanded=False,
+                )
+                _render_response_card(response)
 
         st.session_state["chat_messages"].append(
             {"question": active_question, "response": response}
@@ -593,7 +609,7 @@ def render_app(runner: QAPipelineRunner | None = None) -> None:
         enable_llm_grading = st.checkbox(
             "중간 신뢰도 LLM 근거 검증",
             value=True,
-            help="고신뢰(>=0.60)는 자동 빠른 통과, 중간 구간(미보유 응급주제 포함)은 LLM이 엄격히 검증합니다.",
+            help="정형 프로토콜 일치 + 고신뢰 구간은 자동 고속 통과하고, 미보유 응급주제 등 중간 구간은 LLM이 엄격히 검증합니다.",
         )
 
         key_status = (
@@ -612,18 +628,37 @@ def render_app(runner: QAPipelineRunner | None = None) -> None:
             st.session_state["chat_messages"] = []
             st.rerun()
 
-    tab_home, tab_chat, tab_guide, tab_dash = st.tabs(
-        [
-            "🏠 홈 · 119 빠른 대응",
-            "💬 AI 응급 상담",
-            "📚 공식 가이드 · 금기 사전",
-            "📊 평가 · 성능 대시보드",
-        ]
-    )
+    nav_options = [
+        "💬 AI 응급 상담",
+        "🏠 홈 · 119 빠른 대응",
+        "📚 공식 가이드 · 금기 사전",
+        "📊 평가 · 성능 대시보드",
+    ]
+    if "active_view" not in st.session_state:
+        st.session_state["active_view"] = "💬 AI 응급 상담"
 
-    with tab_home:
-        _render_home_tab(protocols_data)
-    with tab_chat:
+    if hasattr(st, "segmented_control"):
+        selected_view = st.segmented_control(
+            "화면 메뉴",
+            options=nav_options,
+            default=st.session_state["active_view"],
+            label_visibility="collapsed",
+        )
+        if selected_view:
+            st.session_state["active_view"] = selected_view
+    else:
+        st.session_state["active_view"] = st.radio(
+            "화면 메뉴",
+            options=nav_options,
+            index=nav_options.index(st.session_state["active_view"]),
+            horizontal=True,
+            label_visibility="collapsed",
+        )
+
+    st.divider()
+
+    active_view = st.session_state["active_view"]
+    if active_view == "💬 AI 응급 상담":
         _render_chat_tab(
             runner=runner,
             execution_mode=execution_mode,
@@ -632,9 +667,11 @@ def render_app(runner: QAPipelineRunner | None = None) -> None:
             enable_llm_grading=enable_llm_grading,
             patient_context=patient_context,
         )
-    with tab_guide:
+    elif active_view == "🏠 홈 · 119 빠른 대응":
+        _render_home_tab(protocols_data)
+    elif active_view == "📚 공식 가이드 · 금기 사전":
         _render_guide_tab(protocols_data)
-    with tab_dash:
+    else:
         _render_dashboard_tab()
 
 
