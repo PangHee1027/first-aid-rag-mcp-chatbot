@@ -47,9 +47,9 @@ TokenCallback = Callable[[str], None]
 
 # 고신뢰 유사도 이상이면 LLM 근거 판정을 생략하고 즉시 통과 (레이턴시 최적화)
 FAST_GUARD_PASS_SCORE = 0.60
-# OpenAI text-embedding-3-* 계열은 코사인 유사도 분포가 다소 좁아(유효 매칭 0.38~0.62)
+# OpenAI text-embedding-3-* 계열은 코사인 유사도 분포가 다소 좁아(구어체 유효 매칭 0.35~0.62)
 # 정형 프로토콜 매칭 + 어휘 일치가 확인된 경우에 한해 보정 임계값을 적용한다.
-FAST_GUARD_PASS_SCORE_OPENAI = 0.40
+FAST_GUARD_PASS_SCORE_OPENAI = 0.35
 
 
 def _resolve_fast_guard_threshold(settings: Settings) -> float:
