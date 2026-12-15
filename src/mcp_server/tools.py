@@ -390,3 +390,31 @@ def get_emergency_protocol_tool(
         "protocols": matched,
         "status": "ok" if matched else "not_found",
     }
+
+
+def find_emergency_rooms_tool(
+    sido: str = "서울특별시",
+    *,
+    sigungu: str | None = None,
+    limit: int = 5,
+) -> dict[str, Any]:
+    """시·도/시·군·구 기준 응급의료기관 및 실시간 가용 병상(키 설정 시)을 조회합니다."""
+    from src.services.emergency_facility_lookup import find_emergency_rooms
+
+    result = find_emergency_rooms(sido=sido, sigungu=sigungu, limit=limit)
+    result["status"] = "ok"
+    return result
+
+
+def find_nearby_aed_tool(
+    sido: str = "서울특별시",
+    *,
+    sigungu: str | None = None,
+    limit: int = 5,
+) -> dict[str, Any]:
+    """시·도/시·군·구 기준 자동심장충격기(AED) 설치 위치(키 설정 시 실시간)를 조회합니다."""
+    from src.services.emergency_facility_lookup import find_nearby_aed
+
+    result = find_nearby_aed(sido=sido, sigungu=sigungu, limit=limit)
+    result["status"] = "ok"
+    return result

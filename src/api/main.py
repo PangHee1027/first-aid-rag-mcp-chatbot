@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import sys
 from typing import AsyncIterator
+import uuid
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -29,6 +30,31 @@ def _should_prewarm() -> bool:
     return flag in {"1", "true", "yes", "on"}
 
 
+def _resolve_session_db_path() -> Path | None:
+    app_env = (os.getenv("APP_ENV") or "development").strip().lower()
+    raw = (os.getenv("SESSION_DB_PATH") or "").strip()
+    if raw.lower() in {"memory", ":memory:", "none", "off"}:
+        return None
+    if raw:
+        p = Path(raw)
+        return p if p.is_absolute() else (PROJECT_ROOT / p)
+    if app_env == "test":
+        return None
+    return PROJECT_ROOT / "data" / "sessions.sqlite3"
+
+
+def _resolve_cors_origins() -> list[str]:
+    raw = (os.getenv("CORS_ALLOW_ORIGINS") or "").strip()
+    if not raw:
+        return [
+            "http://127.0.0.1:8501",
+            "http://localhost:8501",
+            "http://127.0.0.1:3000",
+            "http://localhost:3000",
+        ]
+    return [o.strip() for o in raw.split(",") if o.strip()]
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     """서버 시작 시 정형 프로토콜 로드 및 선택적 Retriever 프리워밍을 수행합니다."""
@@ -51,27 +77,38 @@ def create_app() -> FastAPI:
             "질병관리청 2025년 한국 심폐소생술 가이드라인 및 국가건강정보포털 자료 기반 "
             "응급처치 RAG + MCP + 정형 프로토콜 API 서비스"
         ),
-        version="1.0.0",
+        version="1.1.0",
         lifespan=lifespan,
     )
 
-    app.state.session_store = SessionStore()
+    app.state.session_store = SessionStore(db_path=_resolve_session_db_path())
 
+    cors_origins = _resolve_cors_origins()
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["*"],
-        allow_credentials=True,
-        allow_methods=["*"],
+        allow_origins=cors_origins,
+        allow_credentials=("*" not in cors_origins),
+        allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
         allow_headers=["*"],
     )
 
+    @app.middleware("http")
+    async def _attach_request_id(request: Request, call_next):
+        request_id = request.headers.get("X-Request-ID") or f"req-{uuid.uuid4().hex[:12]}"
+        request.state.request_id = request_id
+        response = await call_next(request)
+        response.headers["X-Request-ID"] = request_id
+        return response
+
     @app.exception_handler(Exception)
     async def _unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
-        logger.exception("FastAPI 처리 중 예기치 않은 오류(path=%s): %s", request.url.path, exc)
+        req_id = getattr(request.state, "request_id", None)
+        logger.exception("FastAPI 처리 중 예기치 않은 오류(path=%s, req_id=%s): %s", request.url.path, req_id, exc)
         return JSONResponse(
             status_code=500,
             content={
                 "error_code": "INTERNAL_SERVER_ERROR",
+                "request_id": req_id,
                 "message": "서버 내부 오류가 발생했습니다. 실제 응급상황이라면 즉시 119에 신고하세요.",
             },
         )

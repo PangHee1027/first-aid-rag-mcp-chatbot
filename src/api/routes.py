@@ -293,3 +293,27 @@ def metrics_endpoint(request: Request) -> dict[str, Any]:
     """현재 서버 세션의 요청 수, 경로 분포, 평균 응답 시간 통계를 반환합니다."""
     store = _get_store(request)
     return store.get_metrics()
+
+
+@router.get("/facilities/er")
+def find_emergency_rooms_endpoint(
+    sido: str = Query(default="서울특별시", description="시·도 (예: 서울특별시, 경기, 부산)"),
+    sigungu: str | None = Query(default=None, description="시·군·구 (선택, 예: 강남구, 수원시)"),
+    limit: int = Query(default=5, ge=1, le=15, description="반환 건수"),
+) -> dict[str, Any]:
+    """MCP 도구와 동일한 로직으로 권역응급의료센터 및 실시간 응급실 가용 병상을 조회합니다."""
+    from src.mcp_server.tools import find_emergency_rooms_tool
+
+    return find_emergency_rooms_tool(sido=sido, sigungu=sigungu, limit=limit)
+
+
+@router.get("/facilities/aed")
+def find_nearby_aed_endpoint(
+    sido: str = Query(default="서울특별시", description="시·도 (예: 서울특별시, 경기, 부산)"),
+    sigungu: str | None = Query(default=None, description="시·군·구 (선택, 예: 강남구, 수원시)"),
+    limit: int = Query(default=5, ge=1, le=15, description="반환 건수"),
+) -> dict[str, Any]:
+    """MCP 도구와 동일한 로직으로 주변 자동심장충격기(AED) 설치 위치를 조회합니다."""
+    from src.mcp_server.tools import find_nearby_aed_tool
+
+    return find_nearby_aed_tool(sido=sido, sigungu=sigungu, limit=limit)

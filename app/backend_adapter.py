@@ -154,3 +154,24 @@ def reset_fastapi_session(
             client.delete(url)
     except Exception:  # noqa: BLE001
         pass
+
+
+def fetch_emergency_facilities_api(
+    kind: str,
+    *,
+    sido: str = "서울특별시",
+    sigungu: str | None = None,
+    limit: int = 5,
+    api_base_url: str = "http://127.0.0.1:8000",
+    timeout_sec: float = 8.0,
+) -> dict[str, Any]:
+    """FastAPI `/api/v1/facilities/{er|aed}` 엔드포인트로 응급실 또는 AED 정보를 조회합니다."""
+    endpoint = "er" if kind == "er" else "aed"
+    params: dict[str, Any] = {"sido": sido, "limit": limit}
+    if sigungu and sigungu.strip():
+        params["sigungu"] = sigungu.strip()
+    url = f"{api_base_url.rstrip('/')}/api/v1/facilities/{endpoint}"
+    with httpx.Client(timeout=timeout_sec) as client:
+        resp = client.get(url, params=params)
+        resp.raise_for_status()
+        return resp.json()

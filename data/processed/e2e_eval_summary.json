@@ -1,9 +1,9 @@
 {
   "total": 36,
-  "passed": 34,
-  "failed": 2,
-  "pass_rate": 0.9444,
-  "avg_latency_ms": 3064.33,
+  "passed": 36,
+  "failed": 0,
+  "pass_rate": 1.0,
+  "avg_latency_ms": 2731.33,
   "openai_key_configured": true,
   "llm_model": "gpt-6-luna",
   "llm_reasoning_effort": "none",
@@ -14,37 +14,37 @@
       "total": 13,
       "passed": 13,
       "pass_rate": 1.0,
-      "avg_latency_ms": 4187.93
+      "avg_latency_ms": 3554.41
     },
     "red_flag_119": {
       "total": 7,
-      "passed": 6,
-      "pass_rate": 0.8571,
-      "avg_latency_ms": 3817.34
+      "passed": 7,
+      "pass_rate": 1.0,
+      "avg_latency_ms": 3397.71
     },
     "contraindication": {
       "total": 8,
-      "passed": 7,
-      "pass_rate": 0.875,
-      "avg_latency_ms": 3109.73
+      "passed": 8,
+      "pass_rate": 1.0,
+      "avg_latency_ms": 2926.25
     },
     "clarify": {
       "total": 3,
       "passed": 3,
       "pass_rate": 1.0,
-      "avg_latency_ms": 5.19
+      "avg_latency_ms": 26.67
     },
     "ood_block": {
       "total": 2,
       "passed": 2,
       "pass_rate": 1.0,
-      "avg_latency_ms": 4.11
+      "avg_latency_ms": 19.21
     },
     "in_domain_refusal": {
       "total": 3,
       "passed": 3,
       "pass_rate": 1.0,
-      "avg_latency_ms": 1416.62
+      "avg_latency_ms": 1602.72
     }
   }
 }

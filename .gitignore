@@ -54,6 +54,7 @@ data/vectorstore/
 .test_chroma/
 data/processed/*.faiss
 data/processed/*.sqlite*
+data/sessions.sqlite3*
 
 # ==========================================
 # 5. 진단용 임시 파일 / 백업 스크립트 / OS 파일

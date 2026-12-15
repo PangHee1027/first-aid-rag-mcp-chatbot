@@ -26,6 +26,8 @@ from src.mcp_server.resources import (
 )
 from src.mcp_server.tools import (
     check_red_flags_tool,
+    find_emergency_rooms_tool,
+    find_nearby_aed_tool,
     get_document_metadata_tool,
     get_emergency_protocol_tool,
     search_documents_tool,
@@ -77,6 +79,26 @@ def get_emergency_protocol(query_or_situation: str) -> dict[str, Any]:
     return get_emergency_protocol_tool(query_or_situation)
 
 
+@mcp.tool()
+def find_emergency_rooms(
+    sido: str = "서울특별시",
+    sigungu: str | None = None,
+    limit: int = 5,
+) -> dict[str, Any]:
+    """시·도/시·군·구 기준 권역응급의료센터 및 실시간 응급실 가용 병상(공공데이터포털 API 키 설정 시)을 조회합니다."""
+    return find_emergency_rooms_tool(sido=sido, sigungu=sigungu, limit=limit)
+
+
+@mcp.tool()
+def find_nearby_aed(
+    sido: str = "서울특별시",
+    sigungu: str | None = None,
+    limit: int = 5,
+) -> dict[str, Any]:
+    """시·도/시·군·구 기준 자동심장충격기(AED) 위치(공공데이터포털 API 키 설정 시 실시간) 및 의무 설치 장소를 조회합니다."""
+    return find_nearby_aed_tool(sido=sido, sigungu=sigungu, limit=limit)
+
+
 @mcp.resource("status://mcp-server")
 def get_server_status() -> str:
     """MCP 서버 상태, 벡터DB 경로, 컬렉션 및 카탈로그 요약을 JSON 문자열로 반환합니다."""
@@ -110,7 +132,7 @@ def get_qa_policy() -> str:
 
 @mcp.resource("protocols://red-flags")
 def get_red_flags_protocols() -> str:
-    """119 레드플래그 기준표 및 13종 정형 응급처치 프로토콜을 반환합니다."""
+    """119 레드플래그 기준표(11종) 및 정형 응급처치 프로토콜(25종)을 반환합니다."""
     return get_red_flags_resource_json()
 
 

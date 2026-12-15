@@ -1,0 +1,55 @@
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: first-aid-api
+    env_file:
+      - .env
+    environment:
+      APP_ENV: production
+      PREWARM_RETRIEVER: "true"
+      SESSION_DB_PATH: /app/data/sessions.sqlite3
+      CORS_ALLOW_ORIGINS: http://localhost:8501,http://127.0.0.1:8501,http://ui:8501
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./data/vectorstore:/app/data/vectorstore
+      - ./data:/app/data
+      - ./logs:/app/logs
+    command: ["uvicorn", "src.api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://127.0.0.1:8000/api/v1/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    restart: unless-stopped
+
+  ui:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: first-aid-ui
+    env_file:
+      - .env
+    environment:
+      FASTAPI_BASE_URL: http://api:8000
+    ports:
+      - "8501:8501"
+    depends_on:
+      api:
+        condition: service_healthy
+    command:
+      [
+        "streamlit",
+        "run",
+        "app/ui_app.py",
+        "--server.port",
+        "8501",
+        "--server.address",
+        "0.0.0.0",
+        "--server.headless",
+        "true",
+      ]
+    restart: unless-stopped

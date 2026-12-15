@@ -16,6 +16,7 @@ if str(PROJECT_ROOT) not in sys.path:
 import streamlit as st
 
 from app.backend_adapter import (
+    fetch_emergency_facilities_api,
     reset_fastapi_session,
     run_fastapi_sse_pipeline,
     run_local_pipeline,
@@ -288,7 +289,7 @@ def _render_response_card(resp: QAResponse) -> None:
     )
 
 
-def _render_home_tab(protocols_data: dict[str, Any]) -> None:
+def _render_home_tab(protocols_data: dict[str, Any], *, api_base_url: str = "http://127.0.0.1:8000") -> None:
     st.subheader("🚨 즉시 119 신고가 필요한 대표 위험 징후 (레드플래그)")
     rf_rules = protocols_data.get("red_flag_rules") or []
     rf_cols = st.columns(2)
@@ -337,6 +338,65 @@ def _render_home_tab(protocols_data: dict[str, Any]) -> None:
             contras = selected_proto.get("contraindications") or []
             if contras:
                 st.warning("**절대 금기 및 주의사항**\n" + "\n".join(f"- {c}" for c in contras))
+
+    st.divider()
+    st.subheader("🏥 지역별 권역응급의료센터 · AED 조회 (MCP 도구 연동)")
+    st.caption(
+        "MCP Tool(`find_emergency_rooms`, `find_nearby_aed`) 및 FastAPI `/api/v1/facilities/*`로 "
+        "시·도별 권역응급의료센터와 AED 위치(공공데이터포털 API 키 설정 시 실시간)를 조회합니다."
+    )
+    fac_col1, fac_col2, fac_col3 = st.columns([2, 2, 1])
+    sido_options = [
+        "서울특별시", "경기도", "인천광역시", "부산광역시", "대구광역시",
+        "광주광역시", "대전광역시", "울산광역시", "세종특별자치시",
+        "강원특별자치도", "충청북도", "충청남도", "전북특별자치도",
+        "전라남도", "경상북도", "경상남도", "제주특별자치도",
+    ]
+    sel_sido = fac_col1.selectbox("시·도 선택", options=sido_options, index=0, key="fac_sido")
+    sel_sigungu = fac_col2.text_input("시·군·구 (선택)", placeholder="예: 강남구, 수원시", key="fac_sigungu")
+    lookup_clicked = fac_col3.button("조회", use_container_width=True, key="fac_lookup_btn")
+
+    if lookup_clicked:
+        try:
+            er_data = fetch_emergency_facilities_api(
+                "er", sido=sel_sido, sigungu=sel_sigungu, limit=5, api_base_url=api_base_url
+            )
+            aed_data = fetch_emergency_facilities_api(
+                "aed", sido=sel_sido, sigungu=sel_sigungu, limit=5, api_base_url=api_base_url
+            )
+            st.session_state["fac_lookup_result"] = {"er": er_data, "aed": aed_data}
+        except Exception as exc:  # noqa: BLE001
+            st.error(f"응급의료기관/AED 조회 실패: {exc}")
+
+    fac_res = st.session_state.get("fac_lookup_result")
+    if fac_res:
+        res_c1, res_c2 = st.columns(2)
+        er_data = fac_res["er"]
+        aed_data = fac_res["aed"]
+        with res_c1:
+            with st.container(border=True):
+                st.markdown(f"**응급의료기관 ({er_data.get('sido')})** · `{er_data.get('mode')}`")
+                for f in er_data.get("facilities") or []:
+                    bed_txt = (
+                        f" | 가용병상: `{f.get('available_er_beds')}`"
+                        if f.get("available_er_beds") is not None
+                        else ""
+                    )
+                    st.markdown(f"- **{f.get('name')}** ({f.get('tel', '-')}){bed_txt}")
+                    if f.get("address"):
+                        st.caption(f.get("address"))
+                st.caption(er_data.get("notice", ""))
+        with res_c2:
+            with st.container(border=True):
+                st.markdown(f"**AED 위치 안내 ({aed_data.get('sido')})** · `{aed_data.get('mode')}`")
+                if aed_data.get("aeds"):
+                    for a in aed_data["aeds"]:
+                        st.markdown(f"- **{a.get('org')}** — {a.get('place')}")
+                        st.caption(f"{a.get('address')} ({a.get('tel', '-')})")
+                else:
+                    for item in aed_data.get("common_aed_locations") or []:
+                        st.markdown(f"- **{item.get('place_type')}**: {item.get('location_hint')}")
+                st.caption(aed_data.get("notice", ""))
 
 
 def _render_chat_tab(
@@ -677,7 +737,7 @@ def render_app(runner: QAPipelineRunner | None = None) -> None:
             patient_context=patient_context,
         )
     elif active_view == "🏠 홈 · 119 빠른 대응":
-        _render_home_tab(protocols_data)
+        _render_home_tab(protocols_data, api_base_url=api_base_url)
     elif active_view == "📚 공식 가이드 · 금기 사전":
         _render_guide_tab(protocols_data)
     else:

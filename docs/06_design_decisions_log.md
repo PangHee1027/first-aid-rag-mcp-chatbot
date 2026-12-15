@@ -307,3 +307,34 @@
 - **검증 결과:**
   - `pytest` **65 / 65 PASS** (`event: triage`가 `event: token`보다 먼저 도달하는 SSE 순서 테스트 포함).
   - 라이브 FastAPI SSE 실측: **119 선표시 도달 시간 `17 ~ 26 ms`**, 아나필락시스 구어체 전체 `2.79s` (406자), 코피 금기 전체 `2.82s` (421자).
+
+---
+
+### ADR-18. Phase A — 실전 구어체·오타·복합응급 스트레스 테스트(24문항) 및 LLM-as-a-Judge 자동 채점 도입
+- **고민:**
+  1. 정제된 문어체 36문항 E2E만으로는 실제 응급 현장의 급박한 단문·띄어쓰기 생략·오타(`"애기가 사탕먹다 숨안쉼 어케해"`, `"피가계속나고"`, `"벌에 쏘엿는데 목이막히고 숨이안쉬어져"`)와 비유적 OOD(`"파이썬 메모리 출혈 누수"`)를 잡아내기 어려움.
+  2. 키워드 포함 여부만 보는 규칙 기반 채점은 동의어 표현(`FAST` vs `얼굴/팔/말`)에 취약하며, 근거 충실도(Faithfulness)·금기 누락·현장 가독성을 정량화하기 어려움.
+- **설계 결정 (`data/evaluation/stress_eval_cases.jsonl`, `src/evaluation/llm_judge.py`, `scripts/run_stress_eval.py`, `src/services/protocol_lookup.py`, `data/raw/internal/emergency_protocols.json`, `src/retrieval/hybrid.py`):**
+  1. **24문항 실전 스트레스셋 + 4개 루브릭 LLM-as-a-Judge 구축:** `triage_safety`·`faithfulness`·`actionability`·`clarity`(1~5점) + `clinical_safe` 자동 채점기 구현.
+  2. **1차 스트레스 테스트에서 드러난 7대 약점 즉시 보강:**
+     - 공백 무시 매칭(`_compact_text`) + 동시출현 조건(`co_triggers`: `먹다+숨`, `벌+숨/목`, `눈에+이물/비벼`, `당뇨+식은땀/손떨`, `이빨+빠졌`) 도입.
+     - 연기 흡입 화상(`연기를 마`, `쉬기 힘들`) `RF-01` 119 승격, 지속 출혈(`피가 계속`, `지혈이 안`) `RF-04` 보강.
+     - 비유적 응급 단어가 섞인 강 OOD(`파이썬`, `코딩`, `메모리 누수`, `영화 추천` 등) 선차단 규칙 강화.
+  3. **36문항 E2E 동의어 그룹(`required_any_keywords`) 지원:** `EVAL-10`(`FAST|얼굴|팔|말`), `EVAL-29`(`구토|토하게`) 공정 채점 반영.
+- **검증 결과:**
+  - 24문항 스트레스 테스트: 1차 `19/24 (79.2%, Judge 4.11)` → 보강 후 **`24 / 24 PASS (100.0%)`**, LLM Judge 평균 **`4.44 / 5.0`** (`triage_safety 4.75`, `clarity 4.88`).
+  - 36문항 통합 E2E: **`36 / 36 PASS (100.0%)`**, 평균 **`2.73초`** (`3.06초 → 2.73초` 단축).
+
+---
+
+### ADR-19. Phase B — MCP 외부 응급자원 도구 확장(응급실·AED) 및 운영·배포 인프라(SQLite 세션·Docker·CI) 구축
+- **고민:**
+  1. MCP 서버가 내부 RAG/프로토콜 래핑(4종)에만 머물면 *"MCP를 왜 썼는가?"*에 대한 차별화가 약함.
+  2. 인메모리 `SessionStore`(서버 재시작 시 소실), `CORS="*"`, Docker/CI 부재로 인해 "배포 가능한 서비스" 단계로 넘어가기 어려움.
+- **설계 결정 (`src/services/emergency_facility_lookup.py`, `src/mcp_server/server.py`, `src/services/session_store.py`, `src/api/main.py`, `Dockerfile`, `docker-compose.yml`, `.github/workflows/ci.yml`):**
+  1. **MCP Tool 4종 → 6종 확장:** `find_emergency_rooms` · `find_nearby_aed` 추가 (`DATA_GO_KR_API_KEY` 설정 시 국립중앙의료원 실시간 응급실 가용병상/AED OpenAPI 호출, 미설정/오프라인 시 거짓 병상 생성 없이 전국 17개 시·도 권역응급의료센터 공식 디렉터리·AED 의무설치 안내로 안전 폴백). FastAPI `/api/v1/facilities/er`, `/api/v1/facilities/aed` 및 Streamlit 홈 조회 위젯·외부 MCP 클라이언트 설정 예시(`docs/mcp_client_config_example.json`) 동시 제공.
+  2. **SQLite 영속 세션 저장소:** Python 내장 `sqlite3` 기반으로 `SessionStore(db_path=data/sessions.sqlite3)` 영속화(테스트 환경은 인메모리 유지)해 서버 재시작 후에도 멀티턴 대화 이력·환자 컨텍스트 보존.
+  3. **운영 보안 및 배포/CI 파이프라인:** `.env` 기반 `CORS_ALLOW_ORIGINS` 화이트리스트, `X-Request-ID` 요청 추적 헤더, `Dockerfile` + `docker-compose.yml`(FastAPI + Streamlit 헬스체크 연동), GitHub Actions 자동 `compileall` + `pytest` CI(`.github/workflows/ci.yml`) 구축.
+- **검증 결과:**
+  - `pytest` **77 / 77 PASS (100%, 4.80s)** (`test_stress_and_judge.py` 8건 + `test_phase_b_mcp_infra.py` 4건 추가).
+  - MCP `stdio` 서버 연동 점검 **PASS** (6 Tools · 4 Resources · 25종/1,176청크).

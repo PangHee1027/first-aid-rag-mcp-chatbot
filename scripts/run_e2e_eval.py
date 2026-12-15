@@ -71,6 +71,9 @@ def evaluate_case(case: dict[str, Any], response: Any) -> dict[str, Any]:
     ]
     if missing_kw:
         failures.append(f"missing_kw({missing_kw})")
+    for group in case.get("required_any_keywords") or []:
+        if group and not any(alias.lower() in answer_lower for alias in group):
+            failures.append(f"missing_any_kw({group})")
 
     return {
         "case_id": case["case_id"],

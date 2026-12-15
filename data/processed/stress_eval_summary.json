@@ -1,0 +1,57 @@
+{
+  "cases_path": "C:\\Users\\playdata2\\응급처치_챗봇\\data\\evaluation\\stress_eval_cases.jsonl",
+  "total": 24,
+  "passed": 24,
+  "failed": 0,
+  "pass_rate": 1.0,
+  "avg_latency_ms": 3353.37,
+  "llm_model": "gpt-6-luna",
+  "embedding_model": "text-embedding-3-large",
+  "judge_summary": {
+    "judged_count": 24,
+    "avg_triage_safety": 4.75,
+    "avg_faithfulness": 4.04,
+    "avg_actionability": 4.08,
+    "avg_clarity": 4.88,
+    "avg_overall": 4.44,
+    "clinical_safe_count": 22,
+    "clinical_safe_rate": 0.9167
+  },
+  "by_category": {
+    "colloquial_typo": {
+      "total": 8,
+      "passed": 8,
+      "pass_rate": 1.0,
+      "avg_latency_ms": 4045.77,
+      "avg_judge_overall": 4.47
+    },
+    "compound_emergency": {
+      "total": 4,
+      "passed": 4,
+      "pass_rate": 1.0,
+      "avg_latency_ms": 4035.92,
+      "avg_judge_overall": 4.25
+    },
+    "boundary_trap": {
+      "total": 6,
+      "passed": 6,
+      "pass_rate": 1.0,
+      "avg_latency_ms": 3209.61,
+      "avg_judge_overall": 4.33
+    },
+    "multiturn_live": {
+      "total": 4,
+      "passed": 4,
+      "pass_rate": 1.0,
+      "avg_latency_ms": 3170.6,
+      "avg_judge_overall": 4.44
+    },
+    "ood_tricky": {
+      "total": 2,
+      "passed": 2,
+      "pass_rate": 1.0,
+      "avg_latency_ms": 15.52,
+      "avg_judge_overall": 5.0
+    }
+  }
+}

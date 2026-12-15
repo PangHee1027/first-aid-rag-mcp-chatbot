@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "first-aid-rag-mcp": {
+      "command": "python",
+      "args": ["src/mcp_server/server.py"],
+      "cwd": "c:/Users/playdata2/응급처치_챗봇",
+      "env": {
+        "OPENAI_API_KEY": "YOUR_OPENAI_API_KEY",
+        "DATA_GO_KR_API_KEY": "OPTIONAL_DATA_GO_KR_API_KEY"
+      }
+    }
+  }
+}

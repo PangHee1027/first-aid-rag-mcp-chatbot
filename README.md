@@ -2,7 +2,7 @@
 
 질병관리청 **2025년 한국 심폐소생술 가이드라인** 및 **국가건강정보포털 공식 자료 25종(1,176청크)**과 **정형 119 응급 프로토콜(25종 · 레드플래그 11종)**을 결합해, 환각을 최소화하고 근거 기반으로 응급처치를 안내하는 **LangGraph + MCP + FastAPI + Streamlit** 질의응답 시스템입니다.
 
-> **핵심 지표:** 공식 원천 문서 **25종** · ChromaDB **1,176청크** (`text-embedding-3-large`) + 한국어 BM25/RRF 하이브리드 · `gpt-6-luna` (`reasoning_effort="none"`) · 정형 프로토콜 **25종** / 119 레드플래그 **11종** · `pytest` **65/65 통과(100%)** · 25종 전수 Golden QA **Hit@5 1.000 · MRR 0.935** · 36문항 E2E **34/36 통과(임상 안전 100%)** · **119 배너 선표시 0.02초 / 웜 TTFT 0.77~1.43초**
+> **핵심 지표:** 공식 원천 문서 **25종** · ChromaDB **1,176청크** (`text-embedding-3-large`) + 한국어 BM25/RRF 하이브리드 · `gpt-6-luna` (`reasoning_effort="none"`) · 정형 프로토콜 **25종** / 119 레드플래그 **11종** · MCP **Tool 6종 / Resource 4종** · `pytest` **77/77 통과(100%)** · 25종 전수 Golden QA **Hit@5 1.000 · MRR 0.935** · **36문항 E2E 36/36(100%, 2.73초)** · **24문항 실전 스트레스 24/24(100%, LLM Judge 4.44/5.0)** · **119 배너 선표시 0.02초**
 
 ---
 
@@ -43,8 +43,8 @@
 | **모호 조건 즉시 되묻기** | `"목에 뭐가 걸렸어요"`, `"사람이 쓰러졌어요"` 등 조건 미확정 보고 시 핵심 조건(영아/성인, 의식/기침)을 0.01초 내 되묻기 |
 | **공식 근거 기반 RAG + 출처 표기** | OpenAI `text-embedding-3-large` + 한국어 `BM25/RRF` 하이브리드 + ChromaDB(**1,176청크**) 검색 결과와 정형 프로토콜을 결합해 `[출처 N] 문서명`과 함께 답변 |
 | **절대 금기사항 경고** | 경련 환자 억제 금지, 화상 물집 터뜨리기 금지, 의식 없는 환자 수분 금지 등 금기 행동을 별도 경고 |
-| **MCP 서버 연동 (인프로세스 / `stdio`)** | Tool 4종(`search_documents`, `get_document_metadata`, `check_red_flags`, `get_emergency_protocol`) · Resource 4종 제공 |
-| **FastAPI + SSE 119 선표시·스트리밍 + 멀티턴** | `/api/v1/chat`, `/chat/stream`(단계 진행 `status` → **0.02초 119 배너 선표시 `triage`** → **실시간 토큰 `token`(웜 TTFT 0.77~1.43초)**), 멀티턴 문맥 병합(`clarify_merge`·`escalation_merge`·`followup_merge`) |
+| **MCP 서버 연동 (인프로세스 / `stdio`)** | Tool **6종**(`search_documents`, `get_document_metadata`, `check_red_flags`, `get_emergency_protocol`, **`find_emergency_rooms`**, **`find_nearby_aed`**) · Resource 4종 + 외부 클라이언트 설정 예시 제공 |
+| **FastAPI + SSE 119 선표시·SQLite 영속 세션** | `/api/v1/chat`, `/chat/stream`(0.02초 119 선표시 `triage` → 실시간 `token`), `/facilities/er`, `/facilities/aed`, SQLite 영속 멀티턴 세션, `X-Request-ID`, Docker/GitHub Actions CI |
 | **멀티뷰 Streamlit 웹 UI + 대화형 CLI** | FastAPI SSE 전용 고정 · 하단 고정 채팅 입력창 · 홈 1클릭 카드 **16종** · 4개 화면(홈·119 빠른 대응 / AI 응급 상담 / 공식 가이드·금기 사전 / 평가·성능 대시보드) 및 `scripts/chat_cli.py` |
 
 ---
@@ -210,8 +210,9 @@ python scripts/run_rag_mcp_demo.py --mode mcp-check
 | `POST` | `/api/v1/triage` | LLM 호출 없는 초고속 119 레드플래그·되묻기·OOD 판정 |
 | `GET` | `/api/v1/protocols` | 정형 응급 프로토콜 25종·레드플래그 11종 조회 (`?situation=cpr`) |
 | `GET` | `/api/v1/catalog` | 공식 원천 문서 카탈로그 25종 및 청크 통계 조회 |
-| `GET / PUT / DELETE` | `/api/v1/sessions/{session_id}` | 세션 대화 이력·환자 컨텍스트(`/context`) 관리 |
-| `GET` | `/api/v1/metrics` | 누적 요청 수, 119 경보 건수, 경로 분포, 평균 응답 시간 |
+| `GET / PUT / DELETE` | `/api/v1/sessions/{session_id}` | SQLite 영속 세션 대화 이력·환자 컨텍스트(`/context`) 관리 |
+| `GET` | `/api/v1/facilities/er` · `/aed` | 시·도별 권역응급의료센터(키 설정 시 실시간 병상) 및 AED 위치 조회 (MCP Tool 연계) |
+| `GET` | `/api/v1/metrics` | 누적 요청 수, 영속성 모드, 119 경보 건수, 경로 분포, 평균 응답 시간 |
 
 ---
 
@@ -219,11 +220,12 @@ python scripts/run_rag_mcp_demo.py --mode mcp-check
 
 | 검증 항목 | 실행 명령 | 결과 |
 |---|---|---|
-| **전체 단위·통합·API·SSE 테스트** | `pytest tests -v` | **65 / 65 PASS (100%)** |
+| **전체 단위·통합·API·SSE·인프라 테스트** | `pytest tests -v` | **77 / 77 PASS (100%)** |
 | **Golden QA 검색 평가 (27문항 · 25종 전수)** | `python -m src.evaluation.run_eval` | **Hit@5 · Recall@5 = 1.000 · Hit@3 = 0.963 · MRR = 0.935** |
-| **36문항 확장 실측 E2E 평가 (`gpt-6-luna`)** | `python scripts/run_e2e_eval.py` | **34 / 36 PASS (94.4%, 임상 안전 100%) · 평균 3.06s** |
+| **36문항 확장 실측 E2E 평가 (`gpt-6-luna`)** | `python scripts/run_e2e_eval.py` | **36 / 36 PASS (100.0%) · 평균 2.73s** |
+| **24문항 실전 스트레스 + LLM-as-a-Judge** | `python scripts/run_stress_eval.py` | **24 / 24 PASS (100.0%) · Judge 4.44 / 5.0 (triage 4.75)** |
 | **실시간 SSE (`triage` 선표시 + 토큰 스트리밍)** | `POST /api/v1/chat/stream` | **119 선표시 17~26ms · 웜 TTFT 0.77~1.43s · 전체 2.53~3.82s** |
-| **MCP `stdio` 서버 연동 점검** | `python scripts/run_rag_mcp_demo.py --mode mcp-check` | **PASS (`source=mcp`, 25종/1,176청크)** |
+| **MCP `stdio` 서버 연동 점검** | `python scripts/run_rag_mcp_demo.py --mode mcp-check` | **PASS (`source=mcp`, Tool 6종 · 25종/1,176청크)** |
 
 - **경로별 실측 응답 속도:** OOD 차단 **8ms** · 모호 조건 되묻기 **10ms** · **119 레드플래그 배너 선표시 17~26ms** · 미보유 응급주제 거절 **1.42~2.19s** · 일반/레드플래그 RAG 웜 호출 **TTFT 0.77~1.43s / 전체 2.53~3.82s** (세부 내용은 [docs/04_test_report.md](docs/04_test_report.md) 참조).
 

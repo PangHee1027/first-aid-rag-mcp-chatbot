@@ -2,6 +2,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+import json
+from pathlib import Path
+import sqlite3
 from threading import Lock
 from typing import Any
 
@@ -18,16 +21,102 @@ class SessionRecord:
 
 
 class SessionStore:
-    """스레드 안전한 인메모리 멀티턴 세션 및 실행 통계 저장소."""
+    """스레드 안전한 멀티턴 세션 저장소 (인메모리 또는 SQLite 영속화 지원).
 
-    def __init__(self, max_turns_per_session: int = 30) -> None:
+    `db_path`를 지정하면 모든 세션의 대화 이력과 환자 컨텍스트가 SQLite에 자동 저장되어
+    FastAPI 서버 재시작 후에도 멀티턴 세션이 유지됩니다.
+    """
+
+    def __init__(
+        self,
+        max_turns_per_session: int = 30,
+        db_path: str | Path | None = None,
+    ) -> None:
         self._lock = Lock()
         self._sessions: dict[str, SessionRecord] = {}
         self._max_turns = max_turns_per_session
+        self._db_path: Path | None = Path(db_path) if db_path else None
         self._route_counts: dict[str, int] = {}
         self._latencies_ms: list[float] = []
         self._total_requests: int = 0
         self._call_119_count: int = 0
+
+        if self._db_path is not None:
+            self._init_sqlite()
+            self._load_all_from_sqlite()
+
+    def _connect(self) -> sqlite3.Connection:
+        assert self._db_path is not None
+        self._db_path.parent.mkdir(parents=True, exist_ok=True)
+        return sqlite3.connect(str(self._db_path), timeout=5.0)
+
+    def _init_sqlite(self) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS sessions (
+                    session_id TEXT PRIMARY KEY,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    patient_context_json TEXT NOT NULL,
+                    turns_json TEXT NOT NULL
+                )
+                """
+            )
+            conn.commit()
+
+    def _load_all_from_sqlite(self) -> None:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT session_id, created_at, updated_at, patient_context_json, turns_json FROM sessions"
+            ).fetchall()
+        for session_id, created_at, updated_at, ctx_json, turns_json in rows:
+            try:
+                ctx = json.loads(ctx_json) if ctx_json else {}
+                turns = json.loads(turns_json) if turns_json else []
+            except json.JSONDecodeError:
+                ctx, turns = {}, []
+            self._sessions[session_id] = SessionRecord(
+                session_id=session_id,
+                created_at=created_at,
+                updated_at=updated_at,
+                patient_context=ctx if isinstance(ctx, dict) else {},
+                turns=turns if isinstance(turns, list) else [],
+            )
+
+    def _persist_record(self, rec: SessionRecord) -> None:
+        if self._db_path is None:
+            return
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO sessions (session_id, created_at, updated_at, patient_context_json, turns_json)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(session_id) DO UPDATE SET
+                    updated_at = excluded.updated_at,
+                    patient_context_json = excluded.patient_context_json,
+                    turns_json = excluded.turns_json
+                """,
+                (
+                    rec.session_id,
+                    rec.created_at,
+                    rec.updated_at,
+                    json.dumps(rec.patient_context, ensure_ascii=False),
+                    json.dumps(rec.turns, ensure_ascii=False),
+                ),
+            )
+            conn.commit()
+
+    def _delete_record(self, session_id: str) -> None:
+        if self._db_path is None:
+            return
+        with self._connect() as conn:
+            conn.execute("DELETE FROM sessions WHERE session_id = ?", (session_id,))
+            conn.commit()
+
+    @property
+    def persistence_mode(self) -> str:
+        return "sqlite" if self._db_path is not None else "memory"
 
     def get_or_create(self, session_id: str) -> SessionRecord:
         with self._lock:
@@ -35,6 +124,7 @@ class SessionStore:
             if rec is None:
                 rec = SessionRecord(session_id=session_id)
                 self._sessions[session_id] = rec
+                self._persist_record(rec)
             return rec
 
     def get(self, session_id: str) -> SessionRecord | None:
@@ -43,7 +133,10 @@ class SessionStore:
 
     def delete(self, session_id: str) -> bool:
         with self._lock:
-            return self._sessions.pop(session_id, None) is not None
+            existed = self._sessions.pop(session_id, None) is not None
+            if existed:
+                self._delete_record(session_id)
+            return existed
 
     def update_patient_context(self, session_id: str, context: dict[str, Any]) -> SessionRecord:
         with self._lock:
@@ -58,6 +151,7 @@ class SessionStore:
                 if v is None or str(v).strip() == "":
                     rec.patient_context.pop(k, None)
             rec.updated_at = datetime.now(timezone.utc).isoformat()
+            self._persist_record(rec)
             return rec
 
     def append_interaction(
@@ -93,6 +187,7 @@ class SessionStore:
             if len(rec.turns) > self._max_turns * 2:
                 rec.turns = rec.turns[-(self._max_turns * 2) :]
             rec.updated_at = now
+            self._persist_record(rec)
 
             self._total_requests += 1
             self._route_counts[route_taken] = self._route_counts.get(route_taken, 0) + 1
@@ -129,15 +224,22 @@ class SessionStore:
             )
             return {
                 "active_sessions": len(self._sessions),
+                "persistence_mode": self.persistence_mode,
                 "total_requests": self._total_requests,
-                "call_119_alerts": self._call_119_count,
-                "avg_latency_ms": avg_ms,
+                "call_119_count": self._call_119_count,
                 "route_counts": dict(self._route_counts),
+                "avg_latency_ms": avg_ms,
             }
 
 
-_GLOBAL_SESSION_STORE = SessionStore()
+_DEFAULT_STORE: SessionStore | None = None
+_DEFAULT_STORE_LOCK = Lock()
 
 
 def get_session_store() -> SessionStore:
-    return _GLOBAL_SESSION_STORE
+    """프로세스 공용 기본 SessionStore 싱글톤을 반환합니다."""
+    global _DEFAULT_STORE
+    with _DEFAULT_STORE_LOCK:
+        if _DEFAULT_STORE is None:
+            _DEFAULT_STORE = SessionStore()
+        return _DEFAULT_STORE
