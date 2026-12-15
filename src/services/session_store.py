@@ -109,10 +109,16 @@ class SessionStore:
             rec = self._sessions.get(session_id)
             if rec is None:
                 return []
-            return [
-                {"role": str(t.get("role", "user")), "content": str(t.get("content", ""))}
-                for t in rec.turns
-            ]
+            history: list[dict[str, str]] = []
+            for t in rec.turns:
+                item: dict[str, str] = {
+                    "role": str(t.get("role", "user")),
+                    "content": str(t.get("content", "")),
+                }
+                if t.get("route_taken"):
+                    item["route_taken"] = str(t["route_taken"])
+                history.append(item)
+            return history
 
     def get_metrics(self) -> dict[str, Any]:
         with self._lock:

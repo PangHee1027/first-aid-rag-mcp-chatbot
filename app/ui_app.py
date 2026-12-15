@@ -368,7 +368,13 @@ def _render_chat_tab(
         history_for_model: list[dict[str, str]] = []
         for entry in st.session_state["chat_messages"][-6:]:
             history_for_model.append({"role": "user", "content": entry["question"]})
-            history_for_model.append({"role": "assistant", "content": entry["response"].answer})
+            history_for_model.append(
+                {
+                    "role": "assistant",
+                    "content": entry["response"].answer,
+                    "route_taken": entry["response"].route_taken,
+                }
+            )
 
         with messages_container:
             with st.chat_message("user"):

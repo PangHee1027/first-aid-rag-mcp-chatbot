@@ -9,30 +9,30 @@
 
 | 검증 계층 | 대상 / 실행 명령 | 최신 실측 결과 | 비고 |
 |---|---|---|---|
-| **전체 단위·통합 테스트** | `pytest tests -v` | **63 / 63 PASS (100%)** | 전 모듈(25종 프로토콜·치통/치아외상 경계·단일 상황 정합성 필터·OpenAI 임베딩 고속 통과·SSE 토큰 스트리밍·Chroma `hnsw:sync_threshold`·하이브리드 BM25/RRF·API·MCP·RAG·파서·청킹·스모크) 통과 |
-| **Golden QA 검색 평가** | `python -m src.evaluation.run_eval` (`data/golden_qa.csv`) | **Hit@5 1.000 · Recall@5 1.000 · MRR 0.896** | 25종/1,176청크 확장 후에도 CPR·화상·골절 Top-5 순도 **5/5**, 출혈·열사병 **100%** 유지 |
+| **전체 단위·통합 테스트** | `pytest tests -v` | **65 / 65 PASS (100%)** | 4.20s, 전 모듈(멀티턴 되묻기 병합·후속 질문·상태 악화 CPR 전환·25종 프로토콜·단일 상황 정합성 필터·SSE 토큰 스트리밍·Chroma `hnsw:sync_threshold`·하이브리드 BM25/RRF·API·MCP·RAG·파서·청킹·스모크) 통과 |
+| **Golden QA 검색 평가 (27문항)** | `python -m src.evaluation.run_eval` (`data/golden_qa.csv`) | **Hit@5 1.000 · Hit@3 0.963 · MRR 0.935** | **25종 전 문서(`EXT-01`~`EXT-25`) 27문항 전수 검증**, `EXT-11`~`22`·`24` Top-5 순도 **5/5 (100%)** |
 | **확장 36문항 통합 E2E 평가** | `python scripts/run_e2e_eval.py` (`gpt-6-luna`, `reasoning_effort="none"`, `text-embedding-3-large`) | **34 / 36 PASS (94.44%) · 평균 3.06s** | 신규 8종 문서(`EXT-18`~`25`) 전수 통과 + 일반(13/13)·되묻기(3/3)·OOD(2/2)·미보유 거절(3/3) **100%**, 미통과 2건(`EVAL-10`, `EVAL-29`)은 동의어 표기 차이로 임상 안전 기준 36/36 정상 |
 | **실시간 SSE TTFT 벤치마크** | `POST /api/v1/chat/stream` (`token` SSE 이벤트) | **웜 TTFT 0.85~1.30s · 전체 2.52~2.93s** | CPR TTFT **848ms** / 코피 **915ms** / 독사 **1,296ms** / 해파리 미보유 거절 **1,449ms**(`llm_guard`) |
 | **MCP `stdio` 실연동** | `python scripts/run_rag_mcp_demo.py --mode mcp-check` | **PASS (`source=mcp`)** | `status://mcp-server`, `catalog://documents`(25종/1,176청크), `get_document_metadata('EXT-03')` 확인 |
 
 ---
 
-## 2. Pytest 세부 테스트 현황 (`63/63 PASS`)
+## 2. Pytest 세부 테스트 현황 (`65/65 PASS`)
 
 | 테스트 파일 | 건수 | 검증 범위 |
 |---|---:|---|
+| `tests/test_mcp_and_rag.py` | 11 | LangGraph 7노드 분기, OpenAI 임베딩 `fast_pass`·`llm_guard`, 토큰 스트리밍 콜백, **멀티턴 되묻기 병합·후속 질문 유지·상태 악화 CPR 전환·주제 전환/OOD 격리**, `search_documents_tool`, 카탈로그/정책 리소스 |
 | `tests/test_vectorstore.py` | 10 | ChromaDB upsert/search, 메타데이터 직렬화·복원, `where` 필터, `hnsw:sync_threshold=50000` 및 레거시 호환성, OpenAI/E5/SentenceTransformer 임베딩 전략 |
-| `tests/test_mcp_and_rag.py` | 10 | LangGraph 7노드 분기(정상 답변·재작성 후 거절·MCP 폴백·LLM 호출·로컬 폴백·LLM 오류 폴백), OpenAI 임베딩 `fast_pass` 보정·미보유 `llm_guard` 유지, 토큰 스트리밍 콜백, `search_documents_tool`, 카탈로그/정책 리소스 |
 | `tests/test_protocols_and_triage.py` | 10 | 25종 정형 프로토콜·11종 레드플래그·구어체 아나필락시스/심근경색 탐지·`exclude_if_contains` 경계 예외(코피/눈이물질/치통)·익수/저혈당/치아외상 트리아지·OOD 선차단·모호 조건 되묻기·MCP 트리아지 도구/리소스 |
 | `tests/test_smoke_pipeline.py` | 7 | 환경 설정 로드, 로그 민감정보 마스킹, 예외 폴백 메시지, 청크 품질 검증, MCP 재시도·폴백, 평가 유틸, Streamlit UI 가드 |
 | `tests/test_section_chunking.py` | 5 | 섹션 경계 보존 청킹, 페이지 provenance 유지, overlap 경계 차단 |
 | `tests/test_ingestion_pipeline.py` | 5 | 119 라벨 판정, 청크 길이 제한, 금기사항 감지, 응급상황 분류 |
 | `tests/test_hybrid_retrieval.py` | 5 | 한국어 토크나이저·BM25 검색·구어체 쿼리 확장·RRF 융합·노이즈 필터링·단일/복합 상황 정합성 필터 |
 | `tests/test_kdca_html_parser.py` | 4 | KDCA HTML 일반/이달의 건강정보 파싱, 중첩 섹션 중복 제거, 절단 방지 |
-| `tests/test_api_and_sse.py` | 3 | FastAPI `/health`, `/catalog`, `/protocols`, `/triage`, `/chat`(422/OOD/되묻기/RAG), `/chat/stream`(SSE `status`·`token`·`answer`·`done`), `/sessions`, `/metrics` |
+| `tests/test_api_and_sse.py` | 4 | FastAPI `/health`, `/catalog`, `/protocols`, `/triage`, `/chat`(422/OOD/되묻기/RAG), **멀티턴 세션 되묻기 후속 병합**, `/chat/stream`(SSE `status`·`token`·`answer`·`done`), `/sessions`, `/metrics` |
 | `tests/test_ingestion.py` | 2 | 정상/오류 응급 청크 스키마·빈 텍스트·출처 타입 검증 |
 | `tests/test_finetuning_data.py` | 2 | 목차/위원회/참고문헌 제외 필터 및 응급처치 후보 선별 |
-| **합계** | **63** | **63 passed (100%)** |
+| **합계** | **65** | **65 passed (100%)** |
 
 ---
 

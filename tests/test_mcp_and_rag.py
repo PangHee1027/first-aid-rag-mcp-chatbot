@@ -420,3 +420,102 @@ def test_graph_streams_tokens_via_token_callback() -> None:
     assert resp.is_refused is False
     assert received_tokens == ["흐르는 ", "찬물로 ", "식히세요. ", "[출처 1] 화상"]
     assert resp.answer == "흐르는 찬물로 식히세요. [출처 1] 화상"
+
+
+def test_multiturn_clarify_merge_escalation_followup_and_no_false_merge() -> None:
+    cfg = _build_test_settings()
+    captured_queries: list[str] = []
+
+    class _CapturingMCP(_StubMCPClient):
+        def call_tool(self, tool_name: str, arguments: dict[str, Any] | None = None) -> MCPToolResult:
+            captured_queries.append(str((arguments or {}).get("query") or ""))
+            return super().call_tool(tool_name, arguments)
+
+    stub_mcp = _CapturingMCP(
+        {
+            "chunks": [
+                {
+                    "chunk_id": "EXT-02_0004_choke",
+                    "text": "1세 미만 영아 기도폐쇄는 등 두드리기 5회와 두 손가락 가슴 밀어내기 5회를 반복합니다.",
+                    "doc_name": "기도폐쇄",
+                    "source_type": "external",
+                    "score": 0.88,
+                }
+            ]
+        }
+    )
+    stub_llm = _StubLLMClient("즉시 119 신고 후 영아 등 두드리기 5회와 가슴 밀어내기 5회를 시행하세요. [출처 1]")
+
+    # 1) 되묻기(clarify) 직후 후속 답변 자동 병합
+    turn1 = run_qa_graph(UserQuery(question="목에 뭐가 걸렸어요"), settings=cfg, mcp_client=stub_mcp, llm_client=stub_llm)
+    assert turn1.route_taken == "clarify"
+
+    history_after_clarify = [
+        {"role": "user", "content": "목에 뭐가 걸렸어요"},
+        {"role": "assistant", "content": turn1.answer, "route_taken": turn1.route_taken},
+    ]
+    turn2 = run_qa_graph(
+        UserQuery(
+            question="1살 미만 아기이고 기침을 못 하고 숨을 못 쉬어요",
+            chat_history=history_after_clarify,
+        ),
+        settings=cfg,
+        mcp_client=stub_mcp,
+        llm_client=stub_llm,
+    )
+    assert turn2.route_taken == "rag"
+    assert turn2.needs_clarification is False
+    assert turn2.call_119 is True
+    assert "choking" in turn2.detected_situations
+    assert any("mt=clarify_merge" in s for s in turn2.trace_steps)
+    assert "목에 뭐가 걸렸어요" in captured_queries[-1]
+
+    # 2) 진행 중 응급 상황에서의 상태 악화(의식 소실·무호흡) -> 즉시 critical_119 + CPR 전환
+    history_active = [
+        {"role": "user", "content": "성인이 목에 음식이 걸려 기침을 하고 있어요"},
+        {"role": "assistant", "content": "강하게 기침하도록 유도하세요.", "route_taken": "rag"},
+    ]
+    turn_escalate = run_qa_graph(
+        UserQuery(question="방금 의식을 잃고 숨을 안 쉬어요", chat_history=history_active),
+        settings=cfg,
+        mcp_client=stub_mcp,
+        llm_client=stub_llm,
+    )
+    assert turn_escalate.route_taken == "rag"
+    assert turn_escalate.call_119 is True
+    assert turn_escalate.emergency_level == "critical_119"
+    assert "cpr" in turn_escalate.detected_situations
+    assert any("mt=escalation_merge" in s for s in turn_escalate.trace_steps)
+
+    # 3) 후속 질문("그 다음엔 주의할 점이 뭐예요?") -> 직전 주제(염좌) 맥락 유지
+    history_sprain = [
+        {"role": "user", "content": "발목을 삐었을 때 응급처치 알려줘"},
+        {"role": "assistant", "content": "PRICE 요법을 시행하세요.", "route_taken": "rag"},
+    ]
+    turn_followup = run_qa_graph(
+        UserQuery(question="그 다음엔 주의할 점이 뭐예요?", chat_history=history_sprain),
+        settings=cfg,
+        mcp_client=stub_mcp,
+        llm_client=stub_llm,
+    )
+    assert "sprain" in turn_followup.detected_situations
+    assert any("mt=followup_merge" in s for s in turn_followup.trace_steps)
+
+    # 4) 독립된 새 주제 전환(코피) 및 OOD 질문에는 이전 주제(염좌)가 섞이지 않아야 함
+    turn_pivot = run_qa_graph(
+        UserQuery(question="코피가 날 때는 어떻게 해요?", chat_history=history_sprain),
+        settings=cfg,
+        mcp_client=stub_mcp,
+        llm_client=stub_llm,
+    )
+    assert "epistaxis" in turn_pivot.detected_situations
+    assert "sprain" not in turn_pivot.detected_situations
+    assert any("mt=standalone" in s for s in turn_pivot.trace_steps)
+
+    turn_ood = run_qa_graph(
+        UserQuery(question="오늘 강남역 맛집 추천해줘", chat_history=history_sprain),
+        settings=cfg,
+        mcp_client=stub_mcp,
+        llm_client=stub_llm,
+    )
+    assert turn_ood.route_taken == "ood_block"

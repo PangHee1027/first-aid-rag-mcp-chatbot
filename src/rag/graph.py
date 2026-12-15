@@ -29,6 +29,7 @@ from src.rag.schemas import (
 from src.services.protocol_lookup import (
     assess_triage,
     format_protocol_summary_for_prompt,
+    lookup_protocols,
 )
 from src.utils.exceptions import (
     ConfigurationError,
@@ -114,48 +115,232 @@ def _build_local_mcp_fallback(
     return _fallback
 
 
+# 멀티턴 후속 질문·상태 변화 감지용 키워드
+_CLARIFY_CONTENT_HINTS = (
+    "알려주시겠어요?",
+    "확인해 알려주시겠어요?",
+    "아래 사항을 알려주시겠어요?",
+    "아래 2가지를 알려주시겠어요?",
+)
+
+_FOLLOWUP_CONTINUATION_CUES = (
+    "그 다음",
+    "그다음",
+    "그 후",
+    "그후",
+    "그럼",
+    "그러면",
+    "그런데",
+    "주의할",
+    "주의사항",
+    "금기",
+    "하지 말",
+    "안 되는",
+    "해도 되",
+    "해도 돼",
+    "먹여도",
+    "마셔도",
+    "발라도",
+    "대도 되",
+    "병원은 언제",
+    "응급실은 언제",
+    "언제 병원",
+    "119를 불러",
+    "119 불러",
+    "자세히",
+    "더 알려",
+    "계속 ",
+    "아직도",
+)
+
+_DETERIORATION_ESCALATION_CUES = (
+    "의식을 잃",
+    "의식이 없",
+    "의식이 흐려",
+    "반응이 없",
+    "숨을 안",
+    "숨이 멈",
+    "호흡이 없",
+    "호흡이 멈",
+    "숨을 못 쉬",
+    "입술이 파래",
+    "청색증",
+    "갑자기 경련",
+    "갑자기 발작",
+    "갑자기 쓰러",
+)
+
+
+def _find_recent_user_and_assistant(
+    chat_history: list[dict[str, str]],
+) -> tuple[str | None, dict[str, str] | None]:
+    """최근 대화 이력에서 직전 assistant 응답과 그 바로 앞의 유효 user 질문을 찾습니다."""
+    if not chat_history:
+        return None, None
+    last_assistant: dict[str, str] | None = None
+    last_user: str | None = None
+
+    for idx in range(len(chat_history) - 1, -1, -1):
+        turn = chat_history[idx]
+        role = str(turn.get("role") or "").lower()
+        content = str(turn.get("content") or "").strip()
+        if not content:
+            continue
+        if role == "assistant" and last_assistant is None:
+            last_assistant = turn
+        elif role == "user":
+            # 직전 assistant가 ood_block/refuse가 아닌 유효 응급 턴의 user 질문 탐색
+            last_user = content
+            break
+    return last_user, last_assistant
+
+
+def _is_clarify_assistant_turn(turn: dict[str, str] | None) -> bool:
+    if not turn:
+        return False
+    if str(turn.get("route_taken") or "").lower() == "clarify":
+        return True
+    content = str(turn.get("content") or "")
+    return any(hint in content for hint in _CLARIFY_CONTENT_HINTS)
+
+
+def _resolve_multiturn_query(
+    raw_question: str,
+    *,
+    chat_history: list[dict[str, str]],
+    patient_context: dict[str, Any],
+) -> tuple[str, str, bool]:
+    """멀티턴 이력(되묻기 후속 답변·후속 질문·상태 악화 전환)을 반영해 트리아지/검색용 질의를 조립합니다.
+
+    Returns:
+        (effective_query, merge_mode, escalated_deterioration)
+    """
+    if not chat_history:
+        return raw_question, "standalone", False
+
+    current_triage = assess_triage(raw_question, patient_context=patient_context)
+    if current_triage.is_ood:
+        return raw_question, "standalone", False
+
+    prev_user_q, last_assistant = _find_recent_user_and_assistant(chat_history)
+    if not prev_user_q:
+        return raw_question, "standalone", False
+
+    # 직전 턴이 OOD 차단이었다면 맥락을 이어받지 않는다
+    if last_assistant and str(last_assistant.get("route_taken") or "").lower() == "ood_block":
+        return raw_question, "standalone", False
+
+    prev_triage = assess_triage(prev_user_q, patient_context=patient_context)
+    if prev_triage.is_ood:
+        return raw_question, "standalone", False
+
+    norm_cur = raw_question.lower()
+    is_deterioration = any(cue in norm_cur for cue in _DETERIORATION_ESCALATION_CUES)
+
+    # 1) 직전 턴이 되묻기(clarify)였을 때: 후속 답변을 원질문과 자동 병합
+    if _is_clarify_assistant_turn(last_assistant):
+        # 사용자가 완전히 다른 새로운 응급 주제로 전환한 경우는 병합하지 않음
+        prev_sits = set(prev_triage.detected_situations)
+        cur_sits = set(current_triage.detected_situations)
+        if cur_sits and prev_sits and not (cur_sits & prev_sits) and not is_deterioration:
+            return raw_question, "standalone", False
+        merged = f"{prev_user_q} ({raw_question})"
+        return merged, "clarify_merge", is_deterioration
+
+    prev_is_active_emergency = bool(
+        prev_triage.detected_situations
+        or prev_triage.red_flags
+        or (last_assistant and str(last_assistant.get("route_taken") or "").lower() == "rag")
+    )
+
+    # 2) 기존 응급 대화 중 상태 악화(의식 소실·무호흡·청색증 등) 보고 -> 맥락 유지 + 119/CPR 전환
+    if is_deterioration and prev_is_active_emergency:
+        merged = f"{prev_user_q} 도중 상태 악화: {raw_question}"
+        return merged, "escalation_merge", True
+
+    # 3) 현재 질문에 독립된 응급 주제가 없고, 후속 질문 표현("그 다음엔", "주의할 점은", "물집은요")이 있는 경우
+    if not current_triage.detected_situations and not current_triage.red_flags:
+        if prev_is_active_emergency and any(cue in norm_cur for cue in _FOLLOWUP_CONTINUATION_CUES):
+            merged = f"{prev_user_q} — 후속 질문: {raw_question}"
+            return merged, "followup_merge", False
+
+    return raw_question, "standalone", False
+
+
 def normalize_query_node(
     state: GraphState,
     *,
     progress_callback: ProgressCallback | None = None,
 ) -> dict[str, Any]:
-    """사용자 질의 정규화 및 119 레드플래그·OOD·모호 조건 선분류(Triage)를 수행합니다."""
+    """사용자 질의 정규화, 멀티턴 문맥 병합 및 119 레드플래그·OOD·모호 조건 선분류(Triage)를 수행합니다."""
     _emit_progress(progress_callback, "triage", "질문 정규화 및 응급도·안전 기준 선분류 중...")
-    normalized = " ".join((state.question or "").split()).strip()
+    raw_normalized = " ".join((state.question or "").split()).strip()
+    normalized, merge_mode, escalated = _resolve_multiturn_query(
+        raw_normalized,
+        chat_history=state.chat_history,
+        patient_context=state.patient_context,
+    )
     assessment = assess_triage(normalized, patient_context=state.patient_context)
 
+    # 되묻기 후속 답변이거나 진행 중 응급 상황의 상태 악화(의식 소실·무호흡 등)에서는
+    # 불필요한 재되묻기 루프를 차단하고 즉시 처치/119 안내로 진행한다.
+    clarification = assessment.clarification
+    call_119 = assessment.call_119
+    emergency_level = assessment.emergency_level
+    detected_situations = list(assessment.detected_situations)
+    matched_protocols = list(assessment.matched_protocols)
+    red_flags = list(assessment.red_flags)
+
+    if escalated:
+        clarification = None
+        call_119 = True
+        emergency_level = "critical_119"
+        # 의식 소실/무호흡 전환 시 심폐소생술(EXT-01) 근거와 정형 프로토콜도 함께 주입
+        if "cpr" not in detected_situations:
+            detected_situations.append("cpr")
+        if not any(p.get("situation") == "cpr" for p in matched_protocols):
+            matched_protocols.extend(lookup_protocols(situation="cpr"))
+    elif merge_mode == "clarify_merge" and clarification is not None:
+        # 직전 되묻기에 사용자가 추가 정보를 답했다면 무한 되묻기 방지
+        clarification = None
+
     contras: list[str] = []
-    for proto in assessment.matched_protocols[:2]:
+    for proto in matched_protocols[:2]:
         for item in proto.get("contraindications") or []:
             if item not in contras:
                 contras.append(str(item))
 
-    red_flag_labels = [f"{rf.name}: {rf.priority_action}" for rf in assessment.red_flags]
+    red_flag_labels = [f"{rf.name}: {rf.priority_action}" for rf in red_flags]
+    if escalated and not red_flag_labels:
+        red_flag_labels.append(
+            "응급 상황 중 상태 악화(의식 저하·호흡 이상): 즉시 119에 신고하고 반응·정상 호흡을 확인해 호흡이 없으면 심폐소생술을 시작하세요."
+        )
 
     clarify_msg = ""
-    if assessment.clarification is not None:
+    if clarification is not None:
         clarify_msg = (
-            f"{assessment.clarification.question}\n\n"
-            f"{assessment.clarification.immediate_safety_note}"
+            f"{clarification.question}\n\n"
+            f"{clarification.immediate_safety_note}"
         ).strip()
 
     trace = list(state.trace_steps)
     trace.append(
-        f"triage(level={assessment.emergency_level}, ood={assessment.is_ood}, "
-        f"clarify={assessment.clarification is not None}, protocols={len(assessment.matched_protocols)})"
+        f"triage(level={emergency_level}, ood={assessment.is_ood}, "
+        f"clarify={clarification is not None}, protocols={len(matched_protocols)}, "
+        f"mt={merge_mode})"
     )
 
     return {
         "normalized_question": normalized,
         "is_ood": assessment.is_ood,
         "ood_reason": assessment.ood_reason,
-        "emergency_level": assessment.emergency_level,
-        "call_119": assessment.call_119,
-        "needs_clarification": assessment.clarification is not None,
+        "emergency_level": emergency_level,
+        "call_119": call_119,
+        "needs_clarification": clarification is not None,
         "clarification_message": clarify_msg,
         "red_flags": red_flag_labels,
-        "matched_protocols": assessment.matched_protocols,
-        "detected_situations": assessment.detected_situations,
+        "matched_protocols": matched_protocols,
+        "detected_situations": detected_situations,
         "contraindications": contras,
         "warnings": list(state.warnings),
         "trace_steps": trace,
@@ -212,16 +397,8 @@ def retrieve_documents_node(
             fallback_fn=_build_local_mcp_fallback(cfg, retriever=retriever),
         )
 
+    # normalize_query_node에서 멀티턴(되묻기 병합·후속 질문·상태 악화)이 이미 normalized_question에 반영됨
     search_query = state.rewritten_question or state.normalized_question or state.question
-    # 직전 멀티턴 대화에서 되묻기 직후 짧은 답변("영아이고 기침을 못해요")이 들어온 경우 이전 질의 문맥 보강
-    if state.chat_history and len(search_query) < 25 and not state.rewritten_question:
-        prev_users = [
-            str(turn.get("content", "")).strip()
-            for turn in state.chat_history[-4:]
-            if turn.get("role") == "user" and str(turn.get("content", "")).strip()
-        ]
-        if prev_users:
-            search_query = f"{prev_users[-1]} {search_query}"
 
     effective_top_k = top_k or cfg.retrieval.retrieval_top_k
 

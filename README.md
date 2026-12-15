@@ -2,7 +2,7 @@
 
 질병관리청 **2025년 한국 심폐소생술 가이드라인** 및 **국가건강정보포털 공식 자료 25종(1,176청크)**과 **정형 119 응급 프로토콜(25종 · 레드플래그 11종)**을 결합해, 환각을 최소화하고 근거 기반으로 응급처치를 안내하는 **LangGraph + MCP + FastAPI + Streamlit** 질의응답 시스템입니다.
 
-> **핵심 지표:** 공식 원천 문서 **25종** · ChromaDB **1,176청크** (`text-embedding-3-large`) + 한국어 BM25/RRF 하이브리드 · `gpt-6-luna` (`reasoning_effort="none"`) · 정형 프로토콜 **25종** / 119 레드플래그 **11종** · `pytest` **63/63 통과(100%)** · 확장 **36문항 E2E 34/36 통과(94.4%, 임상 안전 100%, 평균 3.06초 · 웜 TTFT 0.85초)**
+> **핵심 지표:** 공식 원천 문서 **25종** · ChromaDB **1,176청크** (`text-embedding-3-large`) + 한국어 BM25/RRF 하이브리드 · `gpt-6-luna` (`reasoning_effort="none"`) · 정형 프로토콜 **25종** / 119 레드플래그 **11종** · `pytest` **65/65 통과(100%)** · 25종 전수 Golden QA **Hit@5 1.000 · MRR 0.935** · 36문항 E2E **34/36 통과(임상 안전 100%, 웜 TTFT 0.85초)**
 
 ---
 
@@ -173,7 +173,7 @@ flowchart TB
 │   ├── services/               # 정형 프로토콜 조회(Triage), 멀티턴 세션 스토어
 │   ├── utils/                  # 민감정보 마스킹 로거, 예외·폴백 계층
 │   └── vectorstore/            # ChromaVectorStore (Windows 비-ASCII HNSW 호환)
-└── tests/                      # 63개 단위·통합·API·SSE 테스트
+└── tests/                      # 65개 단위·통합·API·SSE·멀티턴 테스트
 ```
 
 ---
@@ -220,8 +220,8 @@ python scripts/run_rag_mcp_demo.py --mode mcp-check
 
 | 검증 항목 | 실행 명령 | 결과 |
 |---|---|---|
-| **전체 단위·통합·API·SSE 테스트** | `pytest tests -v` | **63 / 63 PASS (100%)** |
-| **Golden QA 검색 평가 (12문항)** | `python -m src.evaluation.run_eval` | **Hit@5 · Recall@5 = 1.000 · MRR = 0.896** |
+| **전체 단위·통합·API·SSE 테스트** | `pytest tests -v` | **65 / 65 PASS (100%)** |
+| **Golden QA 검색 평가 (27문항 · 25종 전수)** | `python -m src.evaluation.run_eval` | **Hit@5 · Recall@5 = 1.000 · Hit@3 = 0.963 · MRR = 0.935** |
 | **36문항 확장 실측 E2E 평가 (`gpt-6-luna`)** | `python scripts/run_e2e_eval.py` | **34 / 36 PASS (94.4%, 임상 안전 100%) · 평균 3.06s** |
 | **실시간 SSE 토큰 스트리밍 (TTFT)** | `POST /api/v1/chat/stream` | **웜 TTFT 0.85~1.30s · 전체 완료 2.52~2.93s** |
 | **MCP `stdio` 서버 연동 점검** | `python scripts/run_rag_mcp_demo.py --mode mcp-check` | **PASS (`source=mcp`, 25종/1,176청크)** |

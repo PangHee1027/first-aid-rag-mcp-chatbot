@@ -159,3 +159,22 @@ def test_chat_sse_stream_and_session_lifecycle() -> None:
     deleted = client.delete("/api/v1/sessions/demo_sess")
     assert deleted.status_code == 200
     assert deleted.json()["deleted"] is True
+
+
+def test_api_multiturn_clarify_followup_persists_route_and_merges() -> None:
+    client = _make_client()
+
+    t1 = client.post("/api/v1/chat", json={"query": "목에 뭐가 걸렸어요", "session_id": "mt_s1"})
+    assert t1.status_code == 200
+    assert t1.json()["route_taken"] == "clarify"
+
+    t2 = client.post(
+        "/api/v1/chat",
+        json={"query": "1살 미만 아기이고 기침을 못 하고 숨을 못 쉬어요", "session_id": "mt_s1"},
+    )
+    assert t2.status_code == 200
+    body = t2.json()
+    assert body["route_taken"] == "rag"
+    assert body["needs_clarification"] is False
+    assert body["call_119"] is True
+    assert "choking" in body["detected_situations"]
