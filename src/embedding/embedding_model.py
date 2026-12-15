@@ -8,11 +8,17 @@ from __future__ import annotations
 
 from collections import OrderedDict
 from dataclasses import dataclass
+import os
 import sys
 from threading import Lock
 from typing import Any, Iterable, Sequence
 
 import numpy as np
+
+
+def _is_openai_embedding_model(model_name: str) -> bool:
+    lowered = (model_name or "").strip().lower()
+    return lowered.startswith("text-embedding-") or lowered.startswith("openai/")
 
 
 @dataclass(frozen=True)
@@ -43,10 +49,13 @@ class EmbeddingModel:
         if self.config.batch_size < 1:
             raise ValueError("batch_size must be at least 1.")
 
-        self.device = self._resolve_device(self.config.device)
+        self.is_openai = model is None and _is_openai_embedding_model(self.config.model_name)
+        self.device = "api" if self.is_openai else self._resolve_device(self.config.device)
         self.model = model if model is not None else self._load_model()
-        self.strategy = self._resolve_strategy()
-        self.effective_max_seq_length = self._apply_sequence_limit()
+        self.strategy = "openai_api" if self.is_openai else self._resolve_strategy()
+        self.effective_max_seq_length = (
+            8191 if self.is_openai else self._apply_sequence_limit()
+        )
         self.embedding_dimension = self._get_embedding_dimension()
         self._query_cache: OrderedDict[str, np.ndarray] = OrderedDict()
         self._query_cache_lock = Lock()
@@ -69,6 +78,22 @@ class EmbeddingModel:
         return "cpu"
 
     def _load_model(self) -> Any:
+        if self.is_openai:
+            try:
+                from dotenv import load_dotenv
+                from openai import OpenAI
+            except ImportError as exc:
+                raise RuntimeError(
+                    "openai 패키지가 설치되어 있지 않습니다. `pip install openai`를 실행해 주세요."
+                ) from exc
+
+            load_dotenv(override=False)
+            api_key = (os.getenv("OPENAI_API_KEY") or "").strip()
+            if not api_key:
+                raise RuntimeError("OPENAI_API_KEY가 설정되지 않았습니다.")
+            print(f"Using OpenAI embedding API: {self.config.model_name}", file=sys.stderr)
+            return OpenAI(api_key=api_key, timeout=60.0)
+
         try:
             from sentence_transformers import SentenceTransformer
         except ImportError as exc:  # pragma: no cover - dependency environment
@@ -111,6 +136,13 @@ class EmbeddingModel:
         return effective
 
     def _get_embedding_dimension(self) -> int:
+        if self.is_openai:
+            lowered = self.config.model_name.lower()
+            if "3-large" in lowered:
+                return 3072
+            if "3-small" in lowered or "ada-002" in lowered:
+                return 1536
+            return 0
         dimension = None
         get_dimension = getattr(
             self.model,
@@ -142,6 +174,23 @@ class EmbeddingModel:
             return np.empty((0, dimension), dtype=np.float32)
         if any(not isinstance(text, str) or not text.strip() for text in texts):
             raise ValueError(f"All {role} texts must be non-empty strings.")
+
+        if self.is_openai:
+            api_model = self.config.model_name.split("/", 1)[-1] if self.config.model_name.startswith("openai/") else self.config.model_name
+            batch_size = max(1, min(self.config.batch_size, 128))
+            collected: list[list[float]] = []
+            text_list = list(texts)
+            for start in range(0, len(text_list), batch_size):
+                batch = text_list[start : start + batch_size]
+                resp = self.model.embeddings.create(model=api_model, input=batch)
+                ordered = sorted(resp.data, key=lambda item: item.index)
+                collected.extend(item.embedding for item in ordered)
+            embeddings = np.asarray(collected, dtype=np.float32)
+            if self.config.normalize_embeddings and embeddings.size > 0:
+                norms = np.linalg.norm(embeddings, axis=1, keepdims=True)
+                norms = np.where(norms == 0.0, 1.0, norms)
+                embeddings = embeddings / norms
+            return embeddings
 
         kwargs = {
             "batch_size": self.config.batch_size,

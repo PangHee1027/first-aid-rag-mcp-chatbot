@@ -9,3 +9,10 @@ EXT-07,열상,7,CHUNKED,candidate_after_human_review,data/raw/external/EXT-07_La
 EXT-08,상처관리와 흉터예방,7,CHUNKED,candidate_after_human_review,data/raw/external/EXT-08_Wound_Care.html
 EXT-09,온열질환 발생 시 응급처치,4,CHUNKED,candidate_after_human_review,data/raw/external/EXT-09_Heat_Illness.html
 EXT-10,겨울철 대표 질환별 응급조치 요령,2,CHUNKED,candidate_after_human_review,data/raw/external/EXT-10_Cold_Injuries.html
+EXT-11,염좌,16,CHUNKED,candidate_after_human_review,data/raw/external/EXT-11_Sprain.html
+EXT-12,코피(비출혈),20,CHUNKED,candidate_after_human_review,data/raw/external/EXT-12_Epistaxis_Nosebleed.html
+EXT-13,동물 및 곤충에 의한 응급상황,12,CHUNKED,candidate_after_human_review,data/raw/external/EXT-13_Animal_Insect_Bites.html
+EXT-14,독극물 섭취,15,CHUNKED,candidate_after_human_review,data/raw/external/EXT-14_Poisoning.html
+EXT-15,안외상(천공 외상),8,CHUNKED,candidate_after_human_review,data/raw/external/EXT-15_Eye_Trauma.html
+EXT-16,소아 발열 대처법,30,CHUNKED,candidate_after_human_review,data/raw/external/EXT-16_Pediatric_Fever_Seizure.html
+EXT-17,스포츠 손상과 안전(견관절 손상),9,CHUNKED,candidate_after_human_review,data/raw/external/EXT-17_Shoulder_Dislocation.html

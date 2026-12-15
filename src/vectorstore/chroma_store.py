@@ -134,6 +134,9 @@ class ChromaVectorStore:
         self.collection_name = collection_name
         self.expected_collection_metadata = {
             "hnsw:space": "cosine",
+            # Windows 비-ASCII(한글) 경로에서 Chroma 1.5 hnswlib C++ 디스크 직렬화 로드 오류
+            # (기본 sync_threshold=1000 초과 시 발생)를 방지하기 위해 임계값을 상향한다.
+            "hnsw:sync_threshold": 50000,
             "embedding_model": embedding_model,
             "dataset_sha256": dataset_sha256,
             "index_environment": environment,
@@ -156,10 +159,17 @@ class ChromaVectorStore:
             embedding_function=None,
         )
         actual = self.collection.metadata or {}
+        required_keys = (
+            "hnsw:space",
+            "embedding_model",
+            "dataset_sha256",
+            "index_environment",
+            "schema_version",
+        )
         mismatches = {
-            key: (actual.get(key), value)
-            for key, value in self.expected_collection_metadata.items()
-            if actual.get(key) != value
+            key: (actual.get(key), self.expected_collection_metadata[key])
+            for key in required_keys
+            if actual.get(key) != self.expected_collection_metadata[key]
         }
         if mismatches:
             raise ValueError(

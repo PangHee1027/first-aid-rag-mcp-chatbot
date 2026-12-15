@@ -36,8 +36,8 @@ class LLMConfig(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     openai_api_key: str
-    embedding_model: str = "Qwen/Qwen3-Embedding-0.6B"
-    embedding_device: str = "cpu"
+    embedding_model: str = "text-embedding-3-large"
+    embedding_device: str = "api"
     base_llm_model: str = "gpt-6-luna"
     llm_reasoning_effort: str | None = "none"
     llm_temperature: float = Field(default=0.0, ge=0.0, le=2.0)
@@ -77,9 +77,9 @@ class RetrievalConfig(BaseModel):
 
     vector_db_type: Literal["chroma", "faiss"] = "chroma"
     vector_db_path: Path = Field(
-        default_factory=lambda: PROJECT_ROOT / "data/vectorstore/chroma_qwen_dev"
+        default_factory=lambda: PROJECT_ROOT / "data/vectorstore/chroma_openai_large_dev"
     )
-    collection_name: str = "first_aid_qwen3_embedding_0_6b_dev"
+    collection_name: str = "first_aid_text_embedding_3_large_dev"
     chunk_size: int = Field(default=800, ge=100, le=8000)
     chunk_overlap: int = Field(default=120, ge=0, le=2000)
     retrieval_top_k: int = Field(default=6, ge=1, le=50)
@@ -150,8 +150,8 @@ class AppSettings(BaseModel):
         reasoning_effort = "none" if raw_reasoning is None else (raw_reasoning.strip() or None)
         return LLMConfig(
             openai_api_key=api_key or "test-dummy-key",
-            embedding_model=(os.getenv("EMBEDDING_MODEL") or "Qwen/Qwen3-Embedding-0.6B").strip(),
-            embedding_device=(os.getenv("EMBEDDING_DEVICE") or "cpu").strip(),
+            embedding_model=(os.getenv("EMBEDDING_MODEL") or "text-embedding-3-large").strip(),
+            embedding_device=(os.getenv("EMBEDDING_DEVICE") or "api").strip(),
             base_llm_model=(os.getenv("BASE_LLM_MODEL") or "gpt-6-luna").strip(),
             llm_reasoning_effort=reasoning_effort,
             llm_temperature=float(os.getenv("LLM_TEMPERATURE", "0.0")),
@@ -171,10 +171,10 @@ class AppSettings(BaseModel):
         return RetrievalConfig(
             vector_db_type=db_type,  # type: ignore[arg-type]
             vector_db_path=_resolve_path(
-                os.getenv("VECTOR_DB_PATH"), "data/vectorstore/chroma_qwen_dev"
+                os.getenv("VECTOR_DB_PATH"), "data/vectorstore/chroma_openai_large_dev"
             ),
             collection_name=(
-                os.getenv("VECTOR_DB_COLLECTION") or "first_aid_qwen3_embedding_0_6b_dev"
+                os.getenv("VECTOR_DB_COLLECTION") or "first_aid_text_embedding_3_large_dev"
             ).strip(),
             chunk_size=int(os.getenv("CHUNK_SIZE", "800")),
             chunk_overlap=int(os.getenv("CHUNK_OVERLAP", "120")),

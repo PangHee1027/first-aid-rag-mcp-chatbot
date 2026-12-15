@@ -48,6 +48,10 @@ QUICK_CARD_SITUATIONS: list[tuple[str, str]] = [
     ("seizure", "⚡ 경련·발작"),
     ("syncope", "💫 실신"),
     ("heat_illness", "☀️ 온열질환(열사병)"),
+    ("sprain", "🦶 염좌(발목 삠)"),
+    ("epistaxis", "👃 코피(비출혈)"),
+    ("bites_stings", "🐍 독사·벌·동물 교상"),
+    ("poisoning", "☠️ 독극물·중독"),
 ]
 
 

@@ -22,9 +22,9 @@ class Retriever:
     def __init__(
         self,
         persist_dir=None,
-        model_name="Qwen/Qwen3-Embedding-0.6B",
-        collection_name="first_aid_qwen3_embedding_0_6b_dev",
-        device="cpu",
+        model_name="text-embedding-3-large",
+        collection_name="first_aid_text_embedding_3_large_dev",
+        device="api",
         max_seq_length=1024,
         environment="development",
         enable_hybrid: bool = True,
@@ -36,7 +36,7 @@ class Retriever:
                 self.project_root
                 / "data"
                 / "vectorstore"
-                / "chroma_qwen_dev"
+                / "chroma_openai_large_dev"
             )
         else:
             self.persist_dir = Path(persist_dir).expanduser()

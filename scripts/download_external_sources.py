@@ -9,7 +9,9 @@ this script does not claim a file was acquired unless it verifies the response.
 """
 from __future__ import annotations
 
+import argparse
 import csv
+import ssl
 import sys
 import time
 from pathlib import Path
@@ -24,9 +26,21 @@ USER_AGENT = "Mozilla/5.0 (compatible; EmergencyChatbotResearch/1.0; +https://ww
 TIMEOUT_SECONDS = 30
 
 
+def _build_ssl_context() -> ssl.SSLContext:
+    try:
+        import certifi
+
+        return ssl.create_default_context(cafile=certifi.where())
+    except ImportError:
+        return ssl.create_default_context()
+
+
+_SSL_CONTEXT = _build_ssl_context()
+
+
 def fetch(url: str) -> tuple[bytes, str, str]:
     request = Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/pdf,text/html,*/*"})
-    with urlopen(request, timeout=TIMEOUT_SECONDS) as response:
+    with urlopen(request, timeout=TIMEOUT_SECONDS, context=_SSL_CONTEXT) as response:
         body = response.read()
         content_type = response.headers.get("Content-Type", "")
         final_url = response.geturl()
@@ -46,6 +60,10 @@ def classify_payload(body: bytes, content_type: str, preferred: str) -> str | No
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(description="Download official external sources from source_catalog.csv")
+    parser.add_argument("--skip-existing", action="store_true", help="Skip files that already exist locally")
+    args = parser.parse_args()
+
     if not CATALOG.exists():
         print(f"[ERROR] Source catalog not found: {CATALOG}", file=sys.stderr)
         return 2
@@ -61,6 +79,22 @@ def main() -> int:
         source_type = row["source_type"].strip().lower()
         source_url = row["source_url"].strip()
         download_url = row.get("download_url", "").strip()
+
+        existing_path = OUTPUT_DIR / filename
+        if args.skip_existing and existing_path.exists() and existing_path.stat().st_size > 0:
+            rel = str(existing_path.relative_to(ROOT)).replace("\\", "/")
+            report_rows.append(
+                {
+                    "doc_id": doc_id,
+                    "title": row["title"].strip(),
+                    "status": "DOWNLOADED",
+                    "saved_files": rel,
+                    "attempt_errors": "",
+                    "checked_at_local": time.strftime("%Y-%m-%d %H:%M:%S"),
+                }
+            )
+            print(f"[{index}/{len(rows)}] CACHED {doc_id}: {rel}")
+            continue
 
         candidates: list[tuple[str, str]] = []
         if download_url:

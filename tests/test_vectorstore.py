@@ -205,6 +205,68 @@ class VectorStoreUnitTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             embedder.embed_query("  ")
 
+    def test_chroma_sets_high_hnsw_sync_threshold_and_accepts_legacy_collection(self):
+        fake_client = FakeChromaClient()
+        fake_module = types.SimpleNamespace(PersistentClient=lambda path: fake_client)
+        with patch.dict(sys.modules, {"chromadb": fake_module}):
+            store = ChromaVectorStore(
+                ".test_chroma",
+                "new_collection",
+                embedding_model="text-embedding-3-large",
+                dataset_sha256="sha-1",
+                environment="development",
+            )
+            self.assertEqual(store.expected_collection_metadata["hnsw:sync_threshold"], 50000)
+
+            # Simulate legacy collection without hnsw:sync_threshold in metadata
+            fake_client.collections["legacy_col"] = FakeCollection(
+                "legacy_col",
+                {
+                    "hnsw:space": "cosine",
+                    "embedding_model": "text-embedding-3-large",
+                    "dataset_sha256": "sha-1",
+                    "index_environment": "development",
+                    "schema_version": "1",
+                },
+            )
+            legacy_store = ChromaVectorStore(
+                ".test_chroma",
+                "legacy_col",
+                embedding_model="text-embedding-3-large",
+                dataset_sha256="sha-1",
+                environment="development",
+            )
+            self.assertEqual(legacy_store.collection_name, "legacy_col")
+
+    def test_openai_embedding_model_detection_and_normalization(self):
+        class FakeEmbeddingItem:
+            def __init__(self, idx, values):
+                self.index = idx
+                self.embedding = values
+
+        class FakeEmbeddingsAPI:
+            def create(self, model, input):
+                return types.SimpleNamespace(
+                    data=[FakeEmbeddingItem(i, [3.0, 4.0]) for i, _ in enumerate(input)]
+                )
+
+        fake_openai_client = types.SimpleNamespace(embeddings=FakeEmbeddingsAPI())
+        with patch.object(EmbeddingModel, "_load_model", return_value=fake_openai_client):
+            embedder = EmbeddingModel(
+                EmbeddingConfig(
+                    model_name="text-embedding-3-large",
+                    device="api",
+                    normalize_embeddings=True,
+                    show_progress_bar=False,
+                ),
+            )
+        self.assertTrue(embedder.is_openai)
+        q = embedder.embed_query("코피가 멈추지 않을 때 응급처치")
+        self.assertEqual(q.shape, (2,))
+        self.assertAlmostEqual(float(np.linalg.norm(q)), 1.0, places=5)
+        docs = embedder.embed_documents(["문서 1", "문서 2"])
+        self.assertEqual(docs.shape, (2, 2))
+
 
 if __name__ == "__main__":
     unittest.main()
