@@ -2,7 +2,7 @@
 
 질병관리청 **2025년 한국 심폐소생술 가이드라인** 및 **국가건강정보포털 공식 자료 25종(1,176청크)**과 **정형 119 응급 프로토콜(25종 · 레드플래그 11종)**을 결합해, 환각을 최소화하고 근거 기반으로 응급처치를 안내하는 **LangGraph + MCP + FastAPI + Streamlit** 질의응답 시스템입니다.
 
-> **핵심 지표:** 공식 원천 문서 **25종** · ChromaDB **1,176청크** (`text-embedding-3-large`) + 한국어 BM25/RRF 하이브리드 · `gpt-6-luna` (`reasoning_effort="none"`) · 정형 프로토콜 **25종** / 119 레드플래그 **11종** · `pytest` **65/65 통과(100%)** · 25종 전수 Golden QA **Hit@5 1.000 · MRR 0.935** · 36문항 E2E **34/36 통과(임상 안전 100%, 웜 TTFT 0.85초)**
+> **핵심 지표:** 공식 원천 문서 **25종** · ChromaDB **1,176청크** (`text-embedding-3-large`) + 한국어 BM25/RRF 하이브리드 · `gpt-6-luna` (`reasoning_effort="none"`) · 정형 프로토콜 **25종** / 119 레드플래그 **11종** · `pytest` **65/65 통과(100%)** · 25종 전수 Golden QA **Hit@5 1.000 · MRR 0.935** · 36문항 E2E **34/36 통과(임상 안전 100%)** · **119 배너 선표시 0.02초 / 웜 TTFT 0.77~1.43초**
 
 ---
 
@@ -44,8 +44,8 @@
 | **공식 근거 기반 RAG + 출처 표기** | OpenAI `text-embedding-3-large` + 한국어 `BM25/RRF` 하이브리드 + ChromaDB(**1,176청크**) 검색 결과와 정형 프로토콜을 결합해 `[출처 N] 문서명`과 함께 답변 |
 | **절대 금기사항 경고** | 경련 환자 억제 금지, 화상 물집 터뜨리기 금지, 의식 없는 환자 수분 금지 등 금기 행동을 별도 경고 |
 | **MCP 서버 연동 (인프로세스 / `stdio`)** | Tool 4종(`search_documents`, `get_document_metadata`, `check_red_flags`, `get_emergency_protocol`) · Resource 4종 제공 |
-| **FastAPI + SSE 토큰 스트리밍 + 멀티턴 세션** | `/api/v1/chat`, `/chat/stream`(SSE 단계 진행 + **실시간 토큰 스트리밍, 웜 TTFT 0.85초**), `/triage`, `/protocols`, 세션별 환자 컨텍스트 관리 |
-| **멀티뷰 Streamlit 웹 UI + 대화형 CLI** | 4개 탭(홈·119 빠른 대응 / AI 응급 상담 / 공식 가이드·금기 사전 / 평가·성능 대시보드) 및 `scripts/chat_cli.py` 제공 |
+| **FastAPI + SSE 119 선표시·스트리밍 + 멀티턴** | `/api/v1/chat`, `/chat/stream`(단계 진행 `status` → **0.02초 119 배너 선표시 `triage`** → **실시간 토큰 `token`(웜 TTFT 0.77~1.43초)**), 멀티턴 문맥 병합(`clarify_merge`·`escalation_merge`·`followup_merge`) |
+| **멀티뷰 Streamlit 웹 UI + 대화형 CLI** | FastAPI SSE 전용 고정 · 하단 고정 채팅 입력창 · 홈 1클릭 카드 **16종** · 4개 화면(홈·119 빠른 대응 / AI 응급 상담 / 공식 가이드·금기 사전 / 평가·성능 대시보드) 및 `scripts/chat_cli.py` |
 
 ---
 
@@ -107,8 +107,7 @@ flowchart TB
         OPENAI["OpenAI API\ngpt-6-luna (reasoning=none)"]
     end
 
-    UI --> ROUTES
-    UI -.->|"로컬 고속 모드"| NORM
+    UI -->|"FastAPI SSE"| ROUTES
     CLI --> NORM
     HTTP --> ROUTES
     APP --> ROUTES
@@ -148,8 +147,8 @@ flowchart TB
 응급처치_챗봇/
 ├── .streamlit/                 # Streamlit 테마 설정
 ├── app/
-│   ├── ui_app.py               # 멀티뷰 Streamlit 웹 UI (4개 탭)
-│   └── backend_adapter.py      # 로컬 고속 / FastAPI SSE 어댑터
+│   ├── ui_app.py               # 멀티뷰 Streamlit 웹 UI (FastAPI SSE 전용 · 하단 고정 입력창)
+│   └── backend_adapter.py      # FastAPI REST/SSE 클라이언트 어댑터 (로컬 엔진 호환 유지)
 ├── config/
 │   └── settings.py             # Pydantic 기반 불변 환경설정 (.env 로드)
 ├── data/
@@ -188,11 +187,11 @@ pip install -r requirements.txt
 # 2) 환경변수 설정 (.env의 OPENAI_API_KEY 입력)
 Copy-Item .env.example .env
 
-# 3) Streamlit 멀티뷰 웹 UI 실행 (단일 명령)
-streamlit run app/ui_app.py
+# 3) FastAPI REST / SSE 백엔드 서버 실행 (터미널 1, 필수)
+uvicorn src.api.main:app --host 127.0.0.1 --port 8000
 
-# 4) FastAPI REST / SSE 서버 실행 (별도 터미널, 선택)
-uvicorn src.api.main:app --host 127.0.0.1 --port 8000 --reload
+# 4) Streamlit 멀티뷰 웹 UI 실행 (터미널 2)
+streamlit run app/ui_app.py --server.port 8501
 
 # 5) 대화형 CLI 또는 MCP stdio 점검
 python scripts/chat_cli.py
@@ -223,10 +222,10 @@ python scripts/run_rag_mcp_demo.py --mode mcp-check
 | **전체 단위·통합·API·SSE 테스트** | `pytest tests -v` | **65 / 65 PASS (100%)** |
 | **Golden QA 검색 평가 (27문항 · 25종 전수)** | `python -m src.evaluation.run_eval` | **Hit@5 · Recall@5 = 1.000 · Hit@3 = 0.963 · MRR = 0.935** |
 | **36문항 확장 실측 E2E 평가 (`gpt-6-luna`)** | `python scripts/run_e2e_eval.py` | **34 / 36 PASS (94.4%, 임상 안전 100%) · 평균 3.06s** |
-| **실시간 SSE 토큰 스트리밍 (TTFT)** | `POST /api/v1/chat/stream` | **웜 TTFT 0.85~1.30s · 전체 완료 2.52~2.93s** |
+| **실시간 SSE (`triage` 선표시 + 토큰 스트리밍)** | `POST /api/v1/chat/stream` | **119 선표시 17~26ms · 웜 TTFT 0.77~1.43s · 전체 2.53~3.82s** |
 | **MCP `stdio` 서버 연동 점검** | `python scripts/run_rag_mcp_demo.py --mode mcp-check` | **PASS (`source=mcp`, 25종/1,176청크)** |
 
-- **경로별 실측 응답 속도:** 즉시 트리아지 **11.9ms** · 모호 조건 되묻기 **5.2ms** · 미보유 응급주제 거절 **1.45~1.66s** · 일반/레드플래그 RAG 웜 호출 **TTFT 0.85~1.30s / 전체 2.52~2.93s** (세부 내용은 [docs/04_test_report.md](docs/04_test_report.md) 참조).
+- **경로별 실측 응답 속도:** OOD 차단 **8ms** · 모호 조건 되묻기 **10ms** · **119 레드플래그 배너 선표시 17~26ms** · 미보유 응급주제 거절 **1.42~2.19s** · 일반/레드플래그 RAG 웜 호출 **TTFT 0.77~1.43s / 전체 2.53~3.82s** (세부 내용은 [docs/04_test_report.md](docs/04_test_report.md) 참조).
 
 ---
 
