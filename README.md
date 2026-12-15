@@ -2,7 +2,7 @@
 
 질병관리청 **2025년 한국 심폐소생술 가이드라인** 및 **국가건강정보포털 공식 자료 10종(940청크)**과 **정형 119 응급 프로토콜(13종 · 레드플래그 7종)**을 결합해, 환각을 최소화하고 근거 기반으로 응급처치를 안내하는 **LangGraph + MCP + FastAPI + Streamlit** 질의응답 시스템입니다.
 
-> **핵심 지표:** 공식 원천 문서 10종 · ChromaDB 940청크 · 정형 프로토콜 13종 / 119 레드플래그 7종 · `pytest` **51/51 통과(100%)** · Golden QA 검색 **Hit@1 1.000** · 실측 20문항 E2E(`gpt-4o-mini`) **19/20 통과(95.0%)**
+> **핵심 지표:** 공식 원천 문서 10종 · ChromaDB 940청크 + 한국어 BM25/RRF 하이브리드 · `gpt-6-luna` (`reasoning_effort="none"`) · 정형 프로토콜 13종 / 119 레드플래그 7종 · `pytest` **55/55 통과(100%)** · 확장 26문항 E2E 검증 완료
 
 ---
 
@@ -141,7 +141,7 @@ flowchart TB
 ## 6. 기술 스택 및 디렉터리 구조
 
 - **Runtime / Framework:** Python `3.12.14`, `FastAPI`, `uvicorn`, `Streamlit`, `Pydantic`
-- **RAG / Orchestration / MCP:** `LangGraph`, `langchain-openai`, `OpenAI (gpt-4o-mini)`, `ChromaDB`, `Sentence-Transformers (Qwen/Qwen3-Embedding-0.6B)`, `MCP (2.x / 1.x 호환)`
+- **RAG / Orchestration / MCP:** `LangGraph`, `langchain-openai`, `OpenAI (gpt-6-luna, reasoning_effort="none")`, `ChromaDB`, `rank-bm25 (한국어 하이브리드 RRF)`, `Sentence-Transformers (Qwen/Qwen3-Embedding-0.6B)`, `MCP (2.x / 1.x 호환)`
 - **Testing:** `pytest 9.2.0`, `httpx`, `TestClient`
 
 ```text

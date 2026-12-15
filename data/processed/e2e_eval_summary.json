@@ -1,42 +1,50 @@
 {
-  "total": 20,
-  "passed": 19,
-  "failed": 1,
-  "pass_rate": 0.95,
-  "avg_latency_ms": 4847.32,
+  "total": 26,
+  "passed": 24,
+  "failed": 2,
+  "pass_rate": 0.9231,
+  "avg_latency_ms": 5602.25,
   "openai_key_configured": true,
-  "llm_model": "gpt-4o-mini",
+  "llm_model": "gpt-6-luna",
+  "llm_reasoning_effort": "none",
+  "retrieval_mode": "hybrid_dense_bm25_rrf",
   "embedding_model": "Qwen/Qwen3-Embedding-0.6B",
   "by_category": {
     "rag_standard": {
-      "total": 8,
-      "passed": 8,
+      "total": 9,
+      "passed": 9,
       "pass_rate": 1.0,
-      "avg_latency_ms": 7226.13
+      "avg_latency_ms": 6578.33
     },
     "red_flag_119": {
       "total": 4,
       "passed": 3,
       "pass_rate": 0.75,
-      "avg_latency_ms": 5406.97
+      "avg_latency_ms": 6598.07
     },
     "contraindication": {
-      "total": 3,
-      "passed": 3,
+      "total": 4,
+      "passed": 4,
       "pass_rate": 1.0,
-      "avg_latency_ms": 5817.16
+      "avg_latency_ms": 6661.26
     },
     "clarify": {
       "total": 3,
       "passed": 3,
       "pass_rate": 1.0,
-      "avg_latency_ms": 12.54
+      "avg_latency_ms": 14.28
     },
     "ood_block": {
       "total": 2,
       "passed": 2,
       "pass_rate": 1.0,
-      "avg_latency_ms": 10.23
+      "avg_latency_ms": 9.78
+    },
+    "in_domain_refusal": {
+      "total": 4,
+      "passed": 3,
+      "pass_rate": 0.75,
+      "avg_latency_ms": 8338.44
     }
   }
 }

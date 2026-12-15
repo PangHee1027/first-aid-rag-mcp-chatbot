@@ -38,7 +38,8 @@ class LLMConfig(BaseModel):
     openai_api_key: str
     embedding_model: str = "Qwen/Qwen3-Embedding-0.6B"
     embedding_device: str = "cpu"
-    base_llm_model: str = "gpt-4o-mini"
+    base_llm_model: str = "gpt-6-luna"
+    llm_reasoning_effort: str | None = "none"
     llm_temperature: float = Field(default=0.0, ge=0.0, le=2.0)
     llm_timeout_sec: float = Field(default=30.0, gt=0.0, le=300.0)
     use_fine_tuned: bool = False
@@ -145,11 +146,14 @@ class AppSettings(BaseModel):
                 "필수 환경변수 OPENAI_API_KEY가 설정되지 않았습니다. .env 파일을 확인해 주세요."
             )
         ft_model_id = (os.getenv("FT_MODEL_ID") or "").strip() or None
+        raw_reasoning = os.getenv("LLM_REASONING_EFFORT")
+        reasoning_effort = "none" if raw_reasoning is None else (raw_reasoning.strip() or None)
         return LLMConfig(
             openai_api_key=api_key or "test-dummy-key",
             embedding_model=(os.getenv("EMBEDDING_MODEL") or "Qwen/Qwen3-Embedding-0.6B").strip(),
             embedding_device=(os.getenv("EMBEDDING_DEVICE") or "cpu").strip(),
-            base_llm_model=(os.getenv("BASE_LLM_MODEL") or "gpt-4o-mini").strip(),
+            base_llm_model=(os.getenv("BASE_LLM_MODEL") or "gpt-6-luna").strip(),
+            llm_reasoning_effort=reasoning_effort,
             llm_temperature=float(os.getenv("LLM_TEMPERATURE", "0.0")),
             llm_timeout_sec=float(os.getenv("LLM_TIMEOUT_SEC", "30")),
             use_fine_tuned=_parse_bool(os.getenv("USE_FINE_TUNED"), default=False),

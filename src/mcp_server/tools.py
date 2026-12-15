@@ -92,6 +92,9 @@ def _hit_to_retrieved_chunk(hit: dict[str, Any]) -> RetrievedChunk | None:
     if hit.get("distance") is not None:
         enriched_meta["distance"] = round(float(hit["distance"]), 4)
     enriched_meta["cosine_similarity"] = round(score, 4)
+    for extra_key in ("bm25_score", "rrf_score", "lexical_overlap"):
+        if hit.get(extra_key) is not None and extra_key not in enriched_meta:
+            enriched_meta[extra_key] = hit[extra_key]
     if page is not None and "page" not in enriched_meta:
         enriched_meta["page"] = page
 

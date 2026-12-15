@@ -18,7 +18,7 @@ class ChatRequest(BaseModel):
         default=False,
         description="True이면 별도 stdio MCP 서버 프로세스 호출, False이면 인프로세스 빠른 MCP 호출",
     )
-    enable_llm_grading: bool = Field(default=False)
+    enable_llm_grading: bool = Field(default=True)
     patient_context: dict[str, Any] = Field(
         default_factory=dict,
         description="선택적 환자·상황 컨텍스트(예: age_group, conditions, allergies)",

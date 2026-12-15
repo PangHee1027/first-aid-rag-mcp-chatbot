@@ -18,18 +18,24 @@ class LLMClientProtocol(Protocol):
 
 
 class OpenAIChatClient:
-    """OpenAI Chat API(`langchain-openai` 우선, 미설치 시 `openai` SDK) 기반 클라이언트."""
+    """OpenAI Chat API(`langchain-openai` 우선, 미설치 시 `openai` SDK) 기반 클라이언트.
+
+    `gpt-6-luna` 등 추론 지원 모델에서는 `reasoning_effort="none"`을 전달해
+    추론 지연을 끄고 빠르고 일관된 근거 기반 답변을 생성합니다.
+    """
 
     def __init__(
         self,
         *,
         api_key: str,
-        model_name: str = "gpt-4o-mini",
+        model_name: str = "gpt-6-luna",
+        reasoning_effort: str | None = "none",
         temperature: float = 0.0,
         timeout_sec: float = 30.0,
     ) -> None:
         self.api_key = api_key
         self.model_name = model_name
+        self.reasoning_effort = reasoning_effort
         self.temperature = temperature
         self.timeout_sec = timeout_sec
         self._backend: str | None = None
@@ -48,12 +54,16 @@ class OpenAIChatClient:
         try:
             from langchain_openai import ChatOpenAI
 
-            self._client = ChatOpenAI(
-                api_key=self.api_key,
-                model=self.model_name,
-                temperature=self.temperature,
-                timeout=self.timeout_sec,
-            )
+            kwargs: dict[str, Any] = {
+                "api_key": self.api_key,
+                "model": self.model_name,
+                "temperature": self.temperature,
+                "timeout": self.timeout_sec,
+            }
+            if self.reasoning_effort is not None:
+                kwargs["reasoning_effort"] = self.reasoning_effort
+
+            self._client = ChatOpenAI(**kwargs)
             self._backend = "langchain_openai"
             return
         except ImportError:
@@ -98,14 +108,18 @@ class OpenAIChatClient:
                     raise ModelInferenceError("OpenAI 모델이 빈 응답을 반환했습니다.")
                 return text
 
-            response = self._client.chat.completions.create(
-                model=self.model_name,
-                temperature=self.temperature,
-                messages=[
+            create_kwargs: dict[str, Any] = {
+                "model": self.model_name,
+                "temperature": self.temperature,
+                "messages": [
                     {"role": "system", "content": system_prompt},
                     {"role": "user", "content": user_prompt},
                 ],
-            )
+            }
+            if self.reasoning_effort is not None:
+                create_kwargs["reasoning_effort"] = self.reasoning_effort
+
+            response = self._client.chat.completions.create(**create_kwargs)
             text = (response.choices[0].message.content or "").strip()
             if not text:
                 raise ModelInferenceError("OpenAI 모델이 빈 응답을 반환했습니다.")
@@ -133,6 +147,7 @@ def build_llm_client(
     return OpenAIChatClient(
         api_key=cfg.llm.openai_api_key,
         model_name=model_name or cfg.llm.base_llm_model,
+        reasoning_effort=cfg.llm.llm_reasoning_effort,
         temperature=cfg.llm.llm_temperature,
         timeout_sec=cfg.llm.llm_timeout_sec,
     )

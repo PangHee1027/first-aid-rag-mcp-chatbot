@@ -112,7 +112,7 @@ class QAResponse(BaseModel):
     )
     trace_steps: list[str] = Field(default_factory=list, description="워크플로우 실행 단계 이력")
     model_mode: ModelMode = Field(default="base", description="실제 사용된 모델 모드")
-    model_name: str = Field(default="gpt-4o-mini", description="실제 호출된 모델 식별자")
+    model_name: str = Field(default="gpt-6-luna", description="실제 호출된 모델 식별자")
     used_mcp: bool = Field(default=False, description="MCP 호출 사용 여부")
     fallback_used: bool = Field(default=False, description="예외·MCP 실패 시 폴백 경로 사용 여부")
     latency_ms: float | None = Field(default=None, ge=0.0, description="처리 소요 시간(ms)")
@@ -129,7 +129,7 @@ class GraphState(BaseModel):
     rewritten_question: str | None = None
     rewrite_count: int = 0
     model_mode: ModelMode = "base"
-    model_name: str = "gpt-4o-mini"
+    model_name: str = "gpt-6-luna"
     patient_context: dict[str, Any] = Field(default_factory=dict)
     chat_history: list[dict[str, str]] = Field(default_factory=list)
 

@@ -1,15 +1,23 @@
+"""Retriever integrating Dense embeddings (ChromaDB) + Korean BM25 + RRF hybrid ranking."""
+from __future__ import annotations
 
-"""Retriever integrating the embedding model and Chroma vector store."""
 from pathlib import Path
+from typing import Any
 
 import chromadb
 
 from src.embedding.embedding_model import EmbeddingConfig, EmbeddingModel
-from src.vectorstore.chroma_store import ChromaVectorStore
+from src.retrieval.hybrid import (
+    KoreanBM25Index,
+    expand_first_aid_query,
+    fuse_hybrid_results,
+)
+from src.services.protocol_lookup import assess_triage
+from src.vectorstore.chroma_store import ChromaVectorStore, restore_metadata
 
 
 class Retriever:
-    """Search emergency first-aid chunks using embeddings and ChromaDB."""
+    """Search emergency first-aid chunks using Hybrid (Dense + BM25 + RRF) and ChromaDB."""
 
     def __init__(
         self,
@@ -19,6 +27,7 @@ class Retriever:
         device="cpu",
         max_seq_length=1024,
         environment="development",
+        enable_hybrid: bool = True,
     ):
         self.project_root = Path(__file__).resolve().parents[2]
 
@@ -42,6 +51,7 @@ class Retriever:
         self.model_name = model_name
         self.collection_name = collection_name
         self.device = device
+        self.enable_hybrid = enable_hybrid
 
         # 1. 기존 컬렉션 메타데이터 확인
         client = chromadb.PersistentClient(
@@ -66,7 +76,7 @@ class Retriever:
                 "컬렉션에 dataset_sha256 메타데이터가 없습니다."
             )
 
-        # 2. 임베딩 모델 초기화
+        # 2. 임베딩 모델 초기화 (로컬 캐시 우선 + 질의 임베딩 LRU 캐싱)
         embedding_config = EmbeddingConfig(
             model_name=self.model_name,
             device=self.device,
@@ -89,7 +99,6 @@ class Retriever:
         )
 
         self.collection = self.vector_store.collection
-
         self.document_count = self.vector_store.count
 
         if self.document_count == 0:
@@ -97,26 +106,28 @@ class Retriever:
                 "ChromaDB에 저장된 문서가 없습니다."
             )
 
-    def search(
+        # 4. BM25 한국어 어휘 검색 인덱스 구축 (Chroma 저장 청크에서 직접 로드)
+        self.bm25_index: KoreanBM25Index | None = None
+        if self.enable_hybrid:
+            self.bm25_index = self._build_bm25_index()
+
+    def _build_bm25_index(self) -> KoreanBM25Index:
+        payload = self.collection.get(include=["documents", "metadatas"])
+        ids = list(payload.get("ids") or [])
+        docs = [str(d or "") for d in (payload.get("documents") or [])]
+        metas = [restore_metadata(m) for m in (payload.get("metadatas") or [])]
+        return KoreanBM25Index(chunk_ids=ids, documents=docs, metadatas=metas)
+
+    def _dense_search(
         self,
-        query,
-        top_k=5,
-        doc_id=None,
-        situation=None,
-        clinical_reviewed_only=False,
-    ):
-        """Return ranked document results for a user query."""
-
-        if not isinstance(query, str) or not query.strip():
-            raise ValueError("검색 질문이 비어 있습니다.")
-
-        if not isinstance(top_k, int) or top_k < 1:
-            raise ValueError("top_k는 1 이상의 정수여야 합니다.")
-
-        # 1. 질문 임베딩
+        query: str,
+        *,
+        top_k: int,
+        doc_id: str | None = None,
+        situation: str | None = None,
+        clinical_reviewed_only: bool = False,
+    ) -> list[dict[str, Any]]:
         query_embedding = self.embedder.embed_query(query)
-
-        # 2. ChromaDB 검색
         hits = self.vector_store.search(
             query_embedding=query_embedding,
             top_k=top_k,
@@ -124,8 +135,6 @@ class Retriever:
             situation=situation,
             clinical_reviewed_only=clinical_reviewed_only,
         )
-
-        # 3. 기존 검색 코드와 호환되는 형태로 반환
         return [
             {
                 "id": hit.chunk_id,
@@ -136,3 +145,79 @@ class Retriever:
             }
             for hit in hits
         ]
+
+    def search(
+        self,
+        query: str,
+        top_k: int = 5,
+        doc_id: str | None = None,
+        situation: str | None = None,
+        clinical_reviewed_only: bool = False,
+        *,
+        use_hybrid: bool | None = None,
+        filter_noise: bool = True,
+        expand_query: bool = True,
+    ) -> list[dict[str, Any]]:
+        """Return ranked document results using Hybrid (Dense + BM25 + RRF) or Dense-only search."""
+
+        if not isinstance(query, str) or not query.strip():
+            raise ValueError("검색 질문이 비어 있습니다.")
+
+        if not isinstance(top_k, int) or top_k < 1:
+            raise ValueError("top_k는 1 이상의 정수여야 합니다.")
+
+        hybrid_active = self.enable_hybrid if use_hybrid is None else use_hybrid
+        if not hybrid_active or self.bm25_index is None:
+            return self._dense_search(
+                query,
+                top_k=top_k,
+                doc_id=doc_id,
+                situation=situation,
+                clinical_reviewed_only=clinical_reviewed_only,
+            )
+
+        candidate_k = min(max(top_k * 4, 20), self.document_count)
+
+        # 1. 원질의 Dense + BM25 조회
+        dense_hits = self._dense_search(
+            query,
+            top_k=candidate_k,
+            doc_id=doc_id,
+            situation=situation,
+            clinical_reviewed_only=clinical_reviewed_only,
+        )
+        bm25_hits = self.bm25_index.search(
+            query,
+            top_k=candidate_k,
+            doc_id=doc_id,
+            situation=situation,
+            clinical_reviewed_only=clinical_reviewed_only,
+        )
+
+        # 2. 공식 응급처치 용어 확장 질의는 초고속 BM25(<1ms)에만 적용해 CPU 이중 임베딩 지연 제거
+        expanded_bm25_hits: list[dict[str, Any]] = []
+        if expand_query:
+            expanded_q = expand_first_aid_query(query)
+            if expanded_q:
+                expanded_bm25_hits = self.bm25_index.search(
+                    expanded_q,
+                    top_k=max(top_k * 2, 10),
+                    doc_id=doc_id,
+                    situation=situation,
+                    clinical_reviewed_only=clinical_reviewed_only,
+                )
+
+        # 3. 상황 메타데이터 탐지 (명시적 situation 없을 때 트리아지 결과 활용)
+        detected_sits = [situation] if situation else assess_triage(query).detected_situations
+
+        # 4. RRF 융합 + 노이즈 청크 제거 + 전문소생술 하향 + 상황 정렬
+        return fuse_hybrid_results(
+            query=query,
+            dense_hits=dense_hits,
+            bm25_hits=bm25_hits,
+            expanded_dense_hits=None,
+            expanded_bm25_hits=expanded_bm25_hits,
+            detected_situations=detected_sits,
+            top_k=top_k,
+            filter_noise=filter_noise,
+        )

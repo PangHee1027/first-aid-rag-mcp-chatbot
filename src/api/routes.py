@@ -75,10 +75,10 @@ def _execute_chat(
         elif payload.use_stdio_mcp:
             mcp_client = None
         else:
-            active_retriever = injected_retriever or get_cached_retriever(settings)
-            mcp_client = MCPClientWrapper(
-                config=settings.mcp,
-                tool_invoker=lambda tool, args: search_documents_tool(
+            # OOD/되묻기 요청에서 불필요한 임베딩 모델 로딩을 피하기 위해 실제 검색 시점에만 지연 로드
+            def _lazy_inprocess_invoker(tool: str, args: dict[str, Any]) -> Any:
+                active_retriever = injected_retriever or get_cached_retriever(settings)
+                return search_documents_tool(
                     query=str(args.get("query") or ""),
                     top_k=args.get("top_k"),
                     source_type=args.get("source_type"),
@@ -87,7 +87,11 @@ def _execute_chat(
                     situation=args.get("situation"),
                     settings=settings,
                     retriever=active_retriever,
-                ),
+                )
+
+            mcp_client = MCPClientWrapper(
+                config=settings.mcp,
+                tool_invoker=_lazy_inprocess_invoker,
             )
 
         response = run_qa_graph(
@@ -125,7 +129,9 @@ def health_check() -> dict[str, Any]:
         "vector_db_ready": settings.retrieval.vector_db_path.exists(),
         "collection_name": settings.retrieval.collection_name,
         "embedding_model": settings.llm.embedding_model,
+        "retrieval_mode": "hybrid_dense_bm25_rrf",
         "llm_model": settings.llm.base_llm_model,
+        "llm_reasoning_effort": settings.llm.llm_reasoning_effort,
         "openai_key_configured": settings.llm.has_valid_openai_api_key,
         "catalog_documents": catalog.get("total_documents", 0),
         "indexed_chunks": catalog.get("total_indexed_chunks", 0),

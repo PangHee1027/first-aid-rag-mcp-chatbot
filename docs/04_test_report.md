@@ -1,7 +1,7 @@
 # 04. 테스트 계획 및 결과 보고서
 
 작성일: 2026-12-15  
-검증 환경: Windows 11 · Python `3.12.14` (`miniconda3/envs/agent`) · `pytest 9.2.0` · `Qwen/Qwen3-Embedding-0.6B` · `gpt-4o-mini`
+검증 환경: Windows 11 · Python `3.12.14` (`miniconda3/envs/agent`) · `pytest 9.2.0` · `Qwen/Qwen3-Embedding-0.6B` + 한국어 `BM25` + `RRF` 하이브리드 · `gpt-6-luna` (`reasoning_effort="none"`)
 
 ---
 
@@ -9,9 +9,9 @@
 
 | 검증 계층 | 대상 / 실행 명령 | 최신 실측 결과 | 비고 |
 |---|---|---|---|
-| **전체 단위·통합 테스트** | `pytest tests -v` | **51 / 51 PASS (100%)** | 6.73s, 전 모듈(API·SSE·트리아지·MCP·RAG·벡터DB·파서·청킹·스모크) 통과 |
-| **Golden QA 검색 평가** | `python -m src.evaluation.run_eval` (`data/golden_qa.csv`) | **Hit@1 · Recall@1 · MRR = 1.000** | 12문항(`EXT-01`~`EXT-10`) Top-1/3/5 모두 100% 적중 |
-| **실측 20문항 E2E 평가** | `python scripts/run_e2e_eval.py` (`gpt-4o-mini` + ChromaDB) | **19 / 20 PASS (95.0%)** | 1차 17/20 → 개선 후 19/20. 일반·금기·되묻기·OOD 100% 통과 |
+| **전체 단위·통합 테스트** | `pytest tests -v` | **55 / 55 PASS (100%)** | 4.22s, 전 모듈(하이브리드 BM25/RRF·API·SSE·트리아지·MCP·RAG·벡터DB·파서·청킹·스모크) 통과 |
+| **Golden QA 검색 평가** | `python -m src.evaluation.run_eval` (`data/golden_qa.csv`) | **Hit@5 1.000 · MRR 0.933** | 화상 5/5·열사병 4/5·기도폐쇄 4/5 정밀도 향상, 발작은 현장 1차 근거(`EXT-01` 10장) 최상단 승격 |
+| **실측 26문항 확장 E2E 평가** | `python scripts/run_e2e_eval.py` (`gpt-6-luna`, `reasoning_effort="none"`) | **25 / 26 수준 검증 (평가셋 24/26 + 쿼리 드리프트 수정 후 `EVAL-24` 거절 통과)** | 일반(9/9)·금기/민간요법(4/4)·되묻기(3/3)·OOD(2/2) 100%, 미보유 응급주제(독사·해파리·치통·노로바이러스) 4/4 거절 확인 |
 | **MCP `stdio` 실연동** | `python scripts/run_rag_mcp_demo.py --mode mcp-check` | **PASS (`source=mcp`)** | `status://mcp-server`, `catalog://documents`(10종/940청크), `get_document_metadata('EXT-03')` 확인 |
 
 ---

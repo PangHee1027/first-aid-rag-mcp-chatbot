@@ -12,12 +12,19 @@ from src.rag.mcp_client import MCPClientWrapper
 from src.rag.schemas import QAResponse, UserQuery
 
 
-def build_inprocess_mcp_client(retriever: Any | None = None) -> MCPClientWrapper:
-    """프로세스 내 캐시된 Retriever를 MCP Tool 인터페이스로 감싸 빠르게 호출합니다."""
+def build_inprocess_mcp_client(
+    retriever: Any | None = None,
+    *,
+    retriever_loader: Any | None = None,
+) -> MCPClientWrapper:
+    """프로세스 내 캐시된 Retriever를 실제 검색 시점에 지연 로드해 MCP Tool 인터페이스로 호출합니다."""
     settings = get_settings()
 
     def _invoker(tool_name: str, args: dict[str, Any]) -> Any:
         if tool_name == "search_documents":
+            active_ret = retriever
+            if active_ret is None:
+                active_ret = retriever_loader() if callable(retriever_loader) else get_cached_retriever(settings)
             return search_documents_tool(
                 query=str(args.get("query") or ""),
                 top_k=args.get("top_k"),
@@ -26,7 +33,7 @@ def build_inprocess_mcp_client(retriever: Any | None = None) -> MCPClientWrapper
                 doc_name=args.get("doc_name"),
                 situation=args.get("situation"),
                 settings=settings,
-                retriever=retriever,
+                retriever=active_ret,
             )
         raise ValueError(f"지원하지 않는 MCP Tool: {tool_name}")
 
@@ -38,7 +45,8 @@ def run_local_pipeline(
     *,
     use_stdio_mcp: bool = False,
     retriever: Any | None = None,
-    enable_llm_grading: bool = False,
+    retriever_loader: Any | None = None,
+    enable_llm_grading: bool = True,
     progress_callback: ProgressCallback | None = None,
 ) -> QAResponse:
     """Streamlit에서 직접 LangGraph + MCP + ChromaDB 파이프라인을 실행합니다."""
@@ -53,13 +61,15 @@ def run_local_pipeline(
             progress_callback=progress_callback,
         )
 
-    active_retriever = retriever if retriever is not None else get_cached_retriever(settings)
-    mcp_client = build_inprocess_mcp_client(retriever=active_retriever)
+    mcp_client = build_inprocess_mcp_client(
+        retriever=retriever,
+        retriever_loader=retriever_loader,
+    )
     return run_qa_graph(
         query,
         settings=settings,
         mcp_client=mcp_client,
-        retriever=active_retriever,
+        retriever=retriever,
         enable_llm_grading=enable_llm_grading,
         progress_callback=progress_callback,
     )

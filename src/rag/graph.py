@@ -273,30 +273,40 @@ def grade_evidence_node(
     *,
     settings: Settings | None = None,
     llm_client: LLMClientProtocol | None = None,
-    enable_llm_grading: bool = False,
+    enable_llm_grading: bool = True,
     progress_callback: ProgressCallback | None = None,
 ) -> dict[str, Any]:
-    """검색된 청크의 근거 충분성을 평가합니다(고신뢰 고속 통과 + 중간대 선택적 LLM 검증)."""
+    """검색된 청크의 근거 충분성을 평가합니다(하이브리드 RRF 순위 보존 + 고신뢰 고속 통과 + 중신뢰 LLM 검증)."""
     _emit_progress(progress_callback, "grade", "검색된 공식 근거 관련성 및 안전성 검증 중...")
     cfg = settings or get_settings()
     threshold = _resolve_min_relevance_score(cfg)
     max_evidence = cfg.retrieval.rerank_top_k
 
     scored = [c for c in state.retrieved_chunks if c.score >= threshold]
-    scored.sort(key=lambda c: c.score, reverse=True)
+    # 하이브리드 RRF 점수가 있으면 RRF 순위를 보존하고, 없으면 dense cosine 점수로 정렬
+    scored.sort(
+        key=lambda c: (
+            float(c.metadata.get("rrf_score", 0.0)),
+            c.score,
+        ),
+        reverse=True,
+    )
     relevant = scored[:max_evidence]
     sufficient = len(relevant) > 0
-    top_score = relevant[0].score if relevant else 0.0
+    top_score = max((c.score for c in relevant), default=0.0)
+    top_lex = max((float(c.metadata.get("lexical_overlap", 0.0)) for c in relevant), default=0.0)
+    has_hybrid_meta = any("lexical_overlap" in c.metadata for c in relevant)
 
-    # 고신뢰(>= FAST_GUARD_PASS_SCORE)면 LLM 추가 호출 없이 빠른 통과
-    guard_mode = "fast_pass" if (sufficient and top_score >= FAST_GUARD_PASS_SCORE) else "score"
-
-    if (
+    # 고신뢰(>= 0.60)이면서 (정형 프로토콜 매칭 OR 어휘 직접 일치 >= 0.25 OR 테스트 스텁)이면 빠른 통과
+    can_fast_pass = (
         sufficient
-        and enable_llm_grading
-        and llm_client is not None
-        and top_score < FAST_GUARD_PASS_SCORE
-    ):
+        and top_score >= FAST_GUARD_PASS_SCORE
+        and (bool(state.matched_protocols) or top_lex >= 0.25 or not has_hybrid_meta)
+    )
+    guard_mode = "fast_pass" if can_fast_pass else "score"
+
+    rewrite_count_out = state.rewrite_count
+    if sufficient and enable_llm_grading and llm_client is not None and not can_fast_pass:
         guard_mode = "llm_guard"
         try:
             prompt = EVIDENCE_GRADING_PROMPT.format(
@@ -304,30 +314,39 @@ def grade_evidence_node(
                 chunks=format_context_blocks(relevant),
             )
             raw = llm_client.complete(
-                "당신은 응급처치 검색 근거의 관련성을 JSON으로 판정하는 검증기입니다.",
+                "당신은 응급처치 검색 근거의 직접 관련성을 JSON으로 엄격히 판정하는 검증기입니다.",
                 prompt,
             )
             parsed = _parse_grading_json(raw)
             if parsed is not None:
-                ids = parsed.get("relevant_chunk_ids")
-                if isinstance(ids, list) and ids:
-                    id_set = {str(x) for x in ids}
-                    filtered = [c for c in relevant if c.chunk_id in id_set]
-                    if filtered:
-                        relevant = filtered
                 if isinstance(parsed.get("sufficient"), bool):
-                    sufficient = bool(parsed["sufficient"]) and len(relevant) > 0
+                    if not parsed["sufficient"]:
+                        sufficient = False
+                        relevant = []
+                        # 등록된 13종 정형 프로토콜에도 해당하지 않는 미보유 주제(독사·해파리·치통 등)는
+                        # 불필요한 재작성 루프를 생략하고 즉시 안전 거절로 전환
+                        if not state.matched_protocols:
+                            rewrite_count_out = max(rewrite_count_out, _resolve_max_rewrite_loops(cfg))
+                    else:
+                        ids = parsed.get("relevant_chunk_ids")
+                        if isinstance(ids, list) and ids:
+                            id_set = {str(x) for x in ids}
+                            filtered = [c for c in relevant if c.chunk_id in id_set]
+                            if filtered:
+                                relevant = filtered
+                        sufficient = len(relevant) > 0
         except Exception as exc:  # noqa: BLE001
             logger.warning("LLM 기반 근거 평가 실패(유사도 기준 유지): %s", exc)
 
     trace = list(state.trace_steps)
     trace.append(
-        f"grade(mode={guard_mode}, relevant={len(relevant)}, top={top_score:.2f}, sufficient={sufficient})"
+        f"grade(mode={guard_mode}, relevant={len(relevant)}, top={top_score:.2f}, lex={top_lex:.2f}, sufficient={sufficient})"
     )
 
     return {
         "relevant_chunks": relevant,
         "has_sufficient_evidence": sufficient,
+        "rewrite_count": rewrite_count_out,
         "trace_steps": trace,
     }
 
@@ -577,7 +596,7 @@ def build_qa_graph(
     llm_client: LLMClientProtocol | None = None,
     retriever: Any | None = None,
     top_k: int | None = None,
-    enable_llm_grading: bool = False,
+    enable_llm_grading: bool = True,
     progress_callback: ProgressCallback | None = None,
 ) -> Any:
     """LangGraph 7노드 `StateGraph`를 구성해 컴파일된 그래프를 반환합니다."""
@@ -675,7 +694,7 @@ def _run_without_langgraph(
     llm_client: LLMClientProtocol | None = None,
     retriever: Any | None = None,
     top_k: int | None = None,
-    enable_llm_grading: bool = False,
+    enable_llm_grading: bool = True,
     progress_callback: ProgressCallback | None = None,
 ) -> GraphState:
     """`langgraph` 패키지 미설치 환경에서도 동일 분기로 실행하는 폴백 루프입니다."""
@@ -746,7 +765,7 @@ def run_qa_graph(
     mcp_client: MCPClientWrapper | None = None,
     llm_client: LLMClientProtocol | None = None,
     retriever: Any | None = None,
-    enable_llm_grading: bool = False,
+    enable_llm_grading: bool = True,
     progress_callback: ProgressCallback | None = None,
 ) -> QAResponse:
     """질의응답 그래프를 실행하고 표준 `QAResponse`를 반환합니다."""

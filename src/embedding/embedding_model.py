@@ -6,8 +6,10 @@ configurable so the same Chroma code can be tested with E5 or another model.
 """
 from __future__ import annotations
 
+from collections import OrderedDict
 from dataclasses import dataclass
 import sys
+from threading import Lock
 from typing import Any, Iterable, Sequence
 
 import numpy as np
@@ -46,6 +48,9 @@ class EmbeddingModel:
         self.strategy = self._resolve_strategy()
         self.effective_max_seq_length = self._apply_sequence_limit()
         self.embedding_dimension = self._get_embedding_dimension()
+        self._query_cache: OrderedDict[str, np.ndarray] = OrderedDict()
+        self._query_cache_lock = Lock()
+        self._query_cache_max_size = 256
 
     @staticmethod
     def _resolve_device(requested: str) -> str:
@@ -74,7 +79,15 @@ class EmbeddingModel:
 
         print(f"Loading embedding model: {self.config.model_name}", file=sys.stderr)
         print(f"Embedding device: {self.device}", file=sys.stderr)
-        return SentenceTransformer(self.config.model_name, device=self.device)
+        try:
+            # 로컬 캐시에 모델이 이미 존재하면 HuggingFace Hub 온라인 확인을 생략해 콜드 스타트를 단축
+            return SentenceTransformer(
+                self.config.model_name,
+                device=self.device,
+                local_files_only=True,
+            )
+        except Exception:
+            return SentenceTransformer(self.config.model_name, device=self.device)
 
     def _resolve_strategy(self) -> str:
         requested = self.config.encoding_strategy
@@ -176,10 +189,23 @@ class EmbeddingModel:
         return embeddings
 
     def embed_query(self, query: str) -> np.ndarray:
-        """Encode one user query and return a normalized float32 vector."""
+        """Encode one user query and return a normalized float32 vector (with LRU cache)."""
         if not isinstance(query, str) or not query.strip():
             raise ValueError("query must be a non-empty string.")
-        return self._encode([query], role="query")[0]
+        key = " ".join(query.split()).strip()
+        with self._query_cache_lock:
+            cached = self._query_cache.get(key)
+            if cached is not None:
+                self._query_cache.move_to_end(key)
+                return cached.copy()
+
+        vector = self._encode([key], role="query")[0]
+        with self._query_cache_lock:
+            self._query_cache[key] = vector.copy()
+            self._query_cache.move_to_end(key)
+            if len(self._query_cache) > self._query_cache_max_size:
+                self._query_cache.popitem(last=False)
+        return vector
 
     def embed_documents(self, texts: Sequence[str]) -> np.ndarray:
         """Encode document passages using the model's document pathway."""

@@ -155,6 +155,8 @@ def run_e2e_evaluation(
         "avg_latency_ms": round(sum(latencies) / len(latencies), 2) if latencies else 0.0,
         "openai_key_configured": settings.llm.has_valid_openai_api_key,
         "llm_model": settings.llm.base_llm_model,
+        "llm_reasoning_effort": settings.llm.llm_reasoning_effort,
+        "retrieval_mode": "hybrid_dense_bm25_rrf",
         "embedding_model": settings.llm.embedding_model,
         "by_category": category_summary,
     }

@@ -73,13 +73,15 @@ def _default_qa_runner(
     *,
     use_stdio_mcp: bool = False,
     retriever: Any | None = None,
-    enable_llm_grading: bool = False,
+    retriever_loader: Any | None = None,
+    enable_llm_grading: bool = True,
     progress_callback: ProgressCallback | None = None,
 ) -> QAResponse:
     return run_local_pipeline(
         query,
         use_stdio_mcp=use_stdio_mcp,
         retriever=retriever,
+        retriever_loader=retriever_loader,
         enable_llm_grading=enable_llm_grading,
         progress_callback=progress_callback,
     )
@@ -377,13 +379,12 @@ def _render_chat_tab(
                     active_runner = _api_runner
                 else:
                     use_stdio = execution_mode == "stdio_mcp"
-                    cached_ret = None if use_stdio else _load_streamlit_retriever()
 
                     def _local_runner(q: UserQuery) -> QAResponse:
                         return _default_qa_runner(
                             q,
                             use_stdio_mcp=use_stdio,
-                            retriever=cached_ret,
+                            retriever_loader=None if use_stdio else _load_streamlit_retriever,
                             enable_llm_grading=enable_llm_grading,
                             progress_callback=_on_progress,
                         )
@@ -587,8 +588,8 @@ def render_app(runner: QAPipelineRunner | None = None) -> None:
         )
         enable_llm_grading = st.checkbox(
             "중간 신뢰도 LLM 근거 검증",
-            value=False,
-            help="고신뢰(>=0.60)는 자동 빠른 통과, 중간 구간만 LLM이 한 번 더 검증합니다.",
+            value=True,
+            help="고신뢰(>=0.60)는 자동 빠른 통과, 중간 구간(미보유 응급주제 포함)은 LLM이 엄격히 검증합니다.",
         )
 
         key_status = (
@@ -597,10 +598,10 @@ def render_app(runner: QAPipelineRunner | None = None) -> None:
             else "미설정 (정형+근거 요약 폴백)"
         )
         st.info(
-            f"LLM 모델: `{settings.llm.base_llm_model}`\n\n"
+            f"LLM 모델: `{settings.llm.base_llm_model}` (reasoning=`{settings.llm.llm_reasoning_effort}`)\n\n"
             f"OpenAI 키: `{key_status}`\n\n"
-            f"임베딩: `{settings.llm.embedding_model}`\n\n"
-            f"컬렉션: `{settings.retrieval.collection_name}`"
+            f"검색 엔진: `Hybrid (Dense+BM25+RRF)`\n\n"
+            f"임베딩: `{settings.llm.embedding_model}`"
         )
 
         if st.button("대화 이력 초기화", use_container_width=True):
