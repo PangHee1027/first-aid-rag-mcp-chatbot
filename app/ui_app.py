@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import sys
 import time
 from typing import Any, Callable
+import uuid
 
 # `streamlit run app/ui_app.py` 실행 시 프로젝트 루트를 모듈 경로에 포함
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -13,7 +15,11 @@ if str(PROJECT_ROOT) not in sys.path:
 
 import streamlit as st
 
-from app.backend_adapter import run_fastapi_sse_pipeline, run_local_pipeline
+from app.backend_adapter import (
+    reset_fastapi_session,
+    run_fastapi_sse_pipeline,
+    run_local_pipeline,
+)
 from config.settings import get_settings
 from src.mcp_server.resources import get_catalog_resource_json
 from src.mcp_server.tools import get_cached_retriever
@@ -336,8 +342,8 @@ def _render_home_tab(protocols_data: dict[str, Any]) -> None:
 def _render_chat_tab(
     *,
     runner: QAPipelineRunner | None,
-    execution_mode: str,
     api_base_url: str,
+    session_id: str,
     top_k: int,
     enable_llm_grading: bool,
     patient_context: dict[str, Any],
@@ -382,11 +388,33 @@ def _render_chat_tab(
 
             with st.chat_message("assistant"):
                 status_box = st.status("응급도 선분류 및 공식 근거 검색 중...", expanded=False)
+                triage_placeholder = st.empty()
                 stream_placeholder = st.empty()
                 streamed_chunks: list[str] = []
 
                 def _on_progress(stage: str, msg: str) -> None:
                     status_box.write(f"**[{stage}]** {msg}")
+
+                def _on_triage(triage_data: dict[str, Any]) -> None:
+                    level = str(triage_data.get("emergency_level") or "standard")
+                    call_119 = bool(triage_data.get("call_119"))
+                    red_flags = triage_data.get("red_flags") or []
+                    if call_119 or level == "critical_119" or red_flags:
+                        with triage_placeholder.container():
+                            st.markdown(
+                                '<span class="emergency-badge-critical">🔴 즉시 119 신고 권고</span>',
+                                unsafe_allow_html=True,
+                            )
+                            if red_flags:
+                                st.error(f"**119 레드플래그 즉시 감지:** {red_flags[0]}")
+                            else:
+                                st.error("**즉시 119에 신고하세요.** 아래 상세 응급처치를 준비 중입니다...")
+                    elif level == "urgent":
+                        with triage_placeholder.container():
+                            st.markdown(
+                                '<span class="emergency-badge-urgent">🟡 신속 응급처치 필요</span>',
+                                unsafe_allow_html=True,
+                            )
 
                 def _on_token(delta: str) -> None:
                     if delta:
@@ -395,29 +423,16 @@ def _render_chat_tab(
 
                 active_runner = runner
                 if active_runner is None:
-                    if execution_mode == "fastapi_sse":
-                        def _api_runner(q: UserQuery) -> QAResponse:
-                            return run_fastapi_sse_pipeline(
-                                q,
-                                api_base_url=api_base_url,
-                                enable_llm_grading=enable_llm_grading,
-                                progress_callback=_on_progress,
-                                token_callback=_on_token,
-                            )
-                        active_runner = _api_runner
-                    else:
-                        use_stdio = execution_mode == "stdio_mcp"
-
-                        def _local_runner(q: UserQuery) -> QAResponse:
-                            return _default_qa_runner(
-                                q,
-                                use_stdio_mcp=use_stdio,
-                                retriever_loader=None if use_stdio else _load_streamlit_retriever,
-                                enable_llm_grading=enable_llm_grading,
-                                progress_callback=_on_progress,
-                                token_callback=_on_token,
-                            )
-                        active_runner = _local_runner
+                    def _api_runner(q: UserQuery) -> QAResponse:
+                        return run_fastapi_sse_pipeline(
+                            q,
+                            api_base_url=api_base_url,
+                            enable_llm_grading=enable_llm_grading,
+                            progress_callback=_on_progress,
+                            token_callback=_on_token,
+                            triage_callback=_on_triage,
+                        )
+                    active_runner = _api_runner
 
                 response = execute_qa_with_guard(
                     active_question,
@@ -425,10 +440,11 @@ def _render_chat_tab(
                     runner=active_runner,
                     max_query_length=get_settings().runtime.max_query_length,
                     top_k=top_k,
-                    session_id="streamlit_session",
+                    session_id=session_id,
                     patient_context=patient_context,
                     chat_history=history_for_model,
                 )
+                triage_placeholder.empty()
                 stream_placeholder.empty()
                 status_box.update(
                     label=f"완료 ({response.route_taken} · {(response.latency_ms or 0.0):.0f}ms)",
@@ -564,6 +580,10 @@ def render_app(runner: QAPipelineRunner | None = None) -> None:
 
     if "chat_messages" not in st.session_state:
         st.session_state["chat_messages"] = []
+    if "session_id" not in st.session_state:
+        st.session_state["session_id"] = f"web_{uuid.uuid4().hex[:10]}"
+
+    api_base_url = os.getenv("FASTAPI_BASE_URL", "http://127.0.0.1:8000").strip() or "http://127.0.0.1:8000"
 
     protocols_data = load_emergency_protocols()
 
@@ -594,48 +614,27 @@ def render_app(runner: QAPipelineRunner | None = None) -> None:
         if allergies.strip():
             patient_context["allergies"] = allergies.strip()
 
+        top_k = settings.retrieval.retrieval_top_k
+        enable_llm_grading = True
+
         st.divider()
-        st.header("실행 엔진 설정")
-        execution_mode = st.radio(
-            "백엔드 실행 방식",
-            options=["inprocess_fast", "fastapi_sse", "stdio_mcp"],
-            index=0,
-            format_func=lambda m: {
-                "inprocess_fast": "로컬 캐시 + MCP Tool (빠름, 권장)",
-                "fastapi_sse": "FastAPI 서버 SSE 연동 (127.0.0.1:8000)",
-                "stdio_mcp": "별도 MCP 서버 프로세스 (stdio)",
-            }[m],
-        )
-        api_base_url = "http://127.0.0.1:8000"
-        if execution_mode == "fastapi_sse":
-            api_base_url = st.text_input("FastAPI URL", value=api_base_url)
-
-        top_k = st.slider(
-            "검색 문서 수 (Top-K)",
-            min_value=1,
-            max_value=10,
-            value=settings.retrieval.retrieval_top_k,
-        )
-        enable_llm_grading = st.checkbox(
-            "중간 신뢰도 LLM 근거 검증",
-            value=True,
-            help="정형 프로토콜 일치 + 고신뢰 구간은 자동 고속 통과하고, 미보유 응급주제 등 중간 구간은 LLM이 엄격히 검증합니다.",
-        )
-
         key_status = (
             "설정됨 (OpenAI)"
             if settings.llm.has_valid_openai_api_key
             else "미설정 (정형+근거 요약 폴백)"
         )
         st.info(
+            f"백엔드: `FastAPI SSE` (`{api_base_url}`)\n\n"
             f"LLM 모델: `{settings.llm.base_llm_model}` (reasoning=`{settings.llm.llm_reasoning_effort}`)\n\n"
             f"OpenAI 키: `{key_status}`\n\n"
-            f"검색 엔진: `Hybrid (Dense+BM25+RRF)`\n\n"
+            f"검색 엔진: `Hybrid (Top-{top_k} → 핵심 {settings.retrieval.rerank_top_k}건)`\n\n"
             f"임베딩: `{settings.llm.embedding_model}`"
         )
 
         if st.button("대화 이력 초기화", use_container_width=True):
+            reset_fastapi_session(st.session_state["session_id"], api_base_url=api_base_url)
             st.session_state["chat_messages"] = []
+            st.session_state["session_id"] = f"web_{uuid.uuid4().hex[:10]}"
             st.rerun()
 
     nav_options = [
@@ -671,8 +670,8 @@ def render_app(runner: QAPipelineRunner | None = None) -> None:
     if active_view == "💬 AI 응급 상담":
         _render_chat_tab(
             runner=runner,
-            execution_mode=execution_mode,
             api_base_url=api_base_url,
+            session_id=st.session_state["session_id"],
             top_k=top_k,
             enable_llm_grading=enable_llm_grading,
             patient_context=patient_context,

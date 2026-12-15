@@ -207,7 +207,7 @@ python scripts/run_rag_mcp_demo.py --mode mcp-check
 |---|---|---|
 | `GET` | `/api/v1/health` | 서버·ChromaDB·카탈로그·프로토콜·OpenAI 키 상태 확인 |
 | `POST` | `/api/v1/chat` | 멀티턴 RAG + MCP 응급처치 질의응답 (`QAResponse`) |
-| `POST` | `/api/v1/chat/stream` | LangGraph 진행 단계(`status`) → 실시간 LLM 토큰(`token`) → 최종 응답(`answer`) → `done` SSE 스트리밍 |
+| `POST` | `/api/v1/chat/stream` | LangGraph 진행 단계(`status`) → **0.02초 119 선표시(`triage`)** → 실시간 LLM 토큰(`token`) → 최종 응답(`answer`) → `done` SSE 스트리밍 |
 | `POST` | `/api/v1/triage` | LLM 호출 없는 초고속 119 레드플래그·되묻기·OOD 판정 |
 | `GET` | `/api/v1/protocols` | 정형 응급 프로토콜 25종·레드플래그 11종 조회 (`?situation=cpr`) |
 | `GET` | `/api/v1/catalog` | 공식 원천 문서 카탈로그 25종 및 청크 통계 조회 |

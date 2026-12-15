@@ -7,7 +7,7 @@ import httpx
 
 from config.settings import get_settings
 from src.mcp_server.tools import get_cached_retriever, search_documents_tool
-from src.rag.graph import ProgressCallback, TokenCallback, run_qa_graph
+from src.rag.graph import ProgressCallback, TokenCallback, TriageCallback, run_qa_graph
 from src.rag.mcp_client import MCPClientWrapper
 from src.rag.schemas import QAResponse, UserQuery
 
@@ -86,6 +86,7 @@ def run_fastapi_sse_pipeline(
     enable_llm_grading: bool = True,
     progress_callback: ProgressCallback | None = None,
     token_callback: TokenCallback | None = None,
+    triage_callback: TriageCallback | None = None,
     timeout_sec: float = 90.0,
 ) -> QAResponse:
     """FastAPI `POST /api/v1/chat/stream` SSE 엔드포인트를 호출해 진행 상태, 실시간 토큰, 최종 응답을 수신합니다."""
@@ -124,6 +125,8 @@ def run_fastapi_sse_pipeline(
                             str(parsed.get("stage") or "running"),
                             str(parsed.get("message") or ""),
                         )
+                    elif current_event == "triage" and triage_callback is not None:
+                        triage_callback(parsed)
                     elif current_event == "token" and token_callback is not None:
                         delta = str(parsed.get("delta") or "")
                         if delta:
@@ -136,3 +139,18 @@ def run_fastapi_sse_pipeline(
     if answer_payload is not None:
         return QAResponse.model_validate(answer_payload)
     raise RuntimeError(error_message or "FastAPI SSE 응답에서 최종 답변을 수신하지 못했습니다.")
+
+
+def reset_fastapi_session(
+    session_id: str,
+    *,
+    api_base_url: str = "http://127.0.0.1:8000",
+    timeout_sec: float = 5.0,
+) -> None:
+    """FastAPI 백엔드 세션의 대화 이력과 환자 컨텍스트를 초기화합니다."""
+    url = f"{api_base_url.rstrip('/')}/api/v1/sessions/{session_id}"
+    try:
+        with httpx.Client(timeout=timeout_sec) as client:
+            client.delete(url)
+    except Exception:  # noqa: BLE001
+        pass

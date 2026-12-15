@@ -139,8 +139,10 @@ def test_chat_sse_stream_and_session_lifecycle() -> None:
 
     event_names = [e[0] for e in events]
     assert "status" in event_names
+    assert "triage" in event_names
     assert "token" in event_names
     assert "answer" in event_names
+    assert event_names.index("triage") < event_names.index("token")
     assert event_names[-1] == "done"
     streamed_text = "".join(data.get("delta", "") for name, data in events if name == "token")
     assert "터뜨리지 마세요" in streamed_text

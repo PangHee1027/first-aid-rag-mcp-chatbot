@@ -22,7 +22,7 @@ from src.mcp_server.tools import (
     get_emergency_protocol_tool,
     search_documents_tool,
 )
-from src.rag.graph import ProgressCallback, TokenCallback, run_qa_graph
+from src.rag.graph import ProgressCallback, TokenCallback, TriageCallback, run_qa_graph
 from src.rag.mcp_client import MCPClientWrapper
 from src.rag.schemas import QAResponse, UserQuery
 from src.services.session_store import SessionStore, get_session_store
@@ -44,6 +44,7 @@ def _execute_chat(
     *,
     progress_callback: ProgressCallback | None = None,
     token_callback: TokenCallback | None = None,
+    triage_callback: TriageCallback | None = None,
 ) -> QAResponse:
     settings = get_settings()
     store = _get_store(request)
@@ -106,6 +107,7 @@ def _execute_chat(
             enable_llm_grading=payload.enable_llm_grading,
             progress_callback=progress_callback,
             token_callback=token_callback,
+            triage_callback=triage_callback,
         )
 
     store.append_interaction(
@@ -158,6 +160,9 @@ async def chat_stream_endpoint(payload: ChatRequest, request: Request) -> Stream
     def _on_progress(stage: str, message: str) -> None:
         event_queue.put(("status", {"stage": stage, "message": message}))
 
+    def _on_triage(triage_payload: dict[str, Any]) -> None:
+        event_queue.put(("triage", triage_payload))
+
     def _on_token(delta: str) -> None:
         if delta:
             event_queue.put(("token", {"delta": delta}))
@@ -169,6 +174,7 @@ async def chat_stream_endpoint(payload: ChatRequest, request: Request) -> Stream
                 payload,
                 progress_callback=_on_progress,
                 token_callback=_on_token,
+                triage_callback=_on_triage,
             )
             event_queue.put(("answer", response.model_dump()))
         except Exception as exc:  # noqa: BLE001

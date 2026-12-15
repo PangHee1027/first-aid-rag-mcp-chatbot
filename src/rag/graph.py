@@ -44,6 +44,7 @@ logger = get_logger(__name__)
 
 ProgressCallback = Callable[[str, str], None]
 TokenCallback = Callable[[str], None]
+TriageCallback = Callable[[dict[str, Any]], None]
 
 # 고신뢰 유사도 이상이면 LLM 근거 판정을 생략하고 즉시 통과 (레이턴시 최적화)
 FAST_GUARD_PASS_SCORE = 0.60
@@ -63,6 +64,14 @@ def _emit_token(callback: TokenCallback | None, delta: str) -> None:
     if callback is not None and delta:
         try:
             callback(delta)
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def _emit_triage(callback: TriageCallback | None, payload: dict[str, Any]) -> None:
+    if callback is not None:
+        try:
+            callback(payload)
         except Exception:  # noqa: BLE001
             pass
 
@@ -271,6 +280,7 @@ def normalize_query_node(
     state: GraphState,
     *,
     progress_callback: ProgressCallback | None = None,
+    triage_callback: TriageCallback | None = None,
 ) -> dict[str, Any]:
     """사용자 질의 정규화, 멀티턴 문맥 병합 및 119 레드플래그·OOD·모호 조건 선분류(Triage)를 수행합니다."""
     _emit_progress(progress_callback, "triage", "질문 정규화 및 응급도·안전 기준 선분류 중...")
@@ -329,6 +339,18 @@ def normalize_query_node(
         f"clarify={clarification is not None}, protocols={len(matched_protocols)}, "
         f"mt={merge_mode})"
     )
+
+    if not assessment.is_ood and clarification is None:
+        _emit_triage(
+            triage_callback,
+            {
+                "emergency_level": emergency_level,
+                "call_119": call_119,
+                "red_flags": red_flag_labels,
+                "detected_situations": detected_situations,
+                "merge_mode": merge_mode,
+            },
+        )
 
     return {
         "normalized_question": normalized,
@@ -814,6 +836,7 @@ def build_qa_graph(
     enable_llm_grading: bool = True,
     progress_callback: ProgressCallback | None = None,
     token_callback: TokenCallback | None = None,
+    triage_callback: TriageCallback | None = None,
 ) -> Any:
     """LangGraph 7노드 `StateGraph`를 구성해 컴파일된 그래프를 반환합니다."""
     from langgraph.graph import END, START, StateGraph
@@ -824,7 +847,11 @@ def build_qa_graph(
     graph = StateGraph(GraphState)
     graph.add_node(
         "normalize",
-        lambda s: normalize_query_node(s, progress_callback=progress_callback),
+        lambda s: normalize_query_node(
+            s,
+            progress_callback=progress_callback,
+            triage_callback=triage_callback,
+        ),
     )
     graph.add_node(
         "ask_clarify",
@@ -914,10 +941,15 @@ def _run_without_langgraph(
     enable_llm_grading: bool = True,
     progress_callback: ProgressCallback | None = None,
     token_callback: TokenCallback | None = None,
+    triage_callback: TriageCallback | None = None,
 ) -> GraphState:
     """`langgraph` 패키지 미설치 환경에서도 동일 분기로 실행하는 폴백 루프입니다."""
     state = initial_state.model_copy(
-        update=normalize_query_node(initial_state, progress_callback=progress_callback)
+        update=normalize_query_node(
+            initial_state,
+            progress_callback=progress_callback,
+            triage_callback=triage_callback,
+        )
     )
     entry = route_entry_intent(state)
     if entry == "ood":
@@ -987,6 +1019,7 @@ def run_qa_graph(
     enable_llm_grading: bool = True,
     progress_callback: ProgressCallback | None = None,
     token_callback: TokenCallback | None = None,
+    triage_callback: TriageCallback | None = None,
 ) -> QAResponse:
     """질의응답 그래프를 실행하고 표준 `QAResponse`를 반환합니다."""
     cfg = settings or get_settings()
@@ -1016,6 +1049,7 @@ def run_qa_graph(
                 enable_llm_grading=enable_llm_grading,
                 progress_callback=progress_callback,
                 token_callback=token_callback,
+                triage_callback=triage_callback,
             )
             raw_final = compiled.invoke(initial_state)
             final_state = (
@@ -1035,6 +1069,7 @@ def run_qa_graph(
                 enable_llm_grading=enable_llm_grading,
                 progress_callback=progress_callback,
                 token_callback=token_callback,
+                triage_callback=triage_callback,
             )
 
         elapsed_ms = round((time.perf_counter() - started) * 1000.0, 2)
