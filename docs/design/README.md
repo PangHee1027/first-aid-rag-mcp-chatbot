@@ -3,10 +3,9 @@
 질병관리청 공식 25종 RAG + MCP 백엔드(`FastAPI SSE`)와 연동할 **Flutter 모바일 앱(390×844 · `IBM Plex Sans KR`)**의 Figma 시안과 디자인 토큰(`FirstAid Tokens`)을 정리한 문서입니다.
 
 - **Figma 라이브 파일:** https://www.figma.com/design/AnTKnfoRk1b0zJts3h9Ahj/Untitled
+- **Figma 로컬 원본 파일 (`.fig`):** [first-aid-rag-mcp-chatbot.fig](first-aid-rag-mcp-chatbot.fig)
 - **디자인 토큰 JSON (Flutter `ThemeData` 매핑용):** [first_aid_tokens.json](first_aid_tokens.json)
 - **설계 근거:** [docs/06_design_decisions_log.md](../06_design_decisions_log.md) (`ADR-15`, `ADR-20`)
-
-> **`.fig` 로컬 백업 파일 보관 방법:** Figma는 클라우드 기반이라 API로 `.fig` 바이너리를 자동 내려받을 수 없습니다. 로컬 `.fig` 백업이 필요할 때는 Figma 상단 메뉴에서 `File → Save local copy...`를 눌러 이 폴더(`docs/design/`)에 저장하시면 됩니다.
 
 ---
 
@@ -24,6 +23,6 @@
 
 ## 시안 미리보기
 
-| Design Tokens & Components | 01-B. AI 응급 상담 (SSE) | 02. 홈 · 119 빠른 대응 | 03. 주변 응급실 · AED |
-|---|---|---|---|
-| ![Tokens](previews/00_design_tokens.png) | ![Chat](previews/01b_ai_chat_sse.png) | ![Home](previews/02_home_119.png) | ![ER](previews/03_er_aed_mcp.png) |
+| Design Tokens & Components | 01-A. AI 상담 시작 (1초 체크) | 01-B. AI 응급 상담 (SSE) | 02. 홈 · 119 빠른 대응 | 03. 주변 응급실 · AED |
+|---|---|---|---|---|
+| ![Tokens](previews/00_design_tokens.png) | ![PreChat](previews/01a_pre_chat_triage.png) | ![Chat](previews/01b_ai_chat_sse.png) | ![Home](previews/02_home_119.png) | ![ER](previews/03_er_aed_mcp.png) |
