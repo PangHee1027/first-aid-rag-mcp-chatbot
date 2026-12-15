@@ -52,6 +52,10 @@ QUICK_CARD_SITUATIONS: list[tuple[str, str]] = [
     ("epistaxis", "👃 코피(비출혈)"),
     ("bites_stings", "🐍 독사·벌·동물 교상"),
     ("poisoning", "☠️ 독극물·중독"),
+    ("head_trauma", "🧠 뇌진탕·두부외상"),
+    ("hypoglycemia", "🍬 저혈당 응급처치"),
+    ("dental_trauma", "🦷 치아외상(탈구)"),
+    ("drowning", "🌊 익수(물놀이 사고)"),
 ]
 
 

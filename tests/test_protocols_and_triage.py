@@ -142,3 +142,20 @@ def test_substring_boundary_exclusions_prevent_false_red_flags() -> None:
     assert eye.call_119 is True
     assert "eye_trauma" in eye.detected_situations
     assert "choking" not in eye.detected_situations
+
+
+def test_expanded_25_protocols_triage_and_toothache_exclusion() -> None:
+    drown = assess_triage("물놀이 중 사람이 물에 빠졌어요")
+    assert drown.call_119 is True
+    assert "drowning" in drown.detected_situations
+
+    hypo = assess_triage("당뇨 환자가 저혈당으로 쓰러져 의식이 없는데 주스를 먹여도 되나요?")
+    assert hypo.call_119 is True
+    assert "hypoglycemia" in hypo.detected_situations
+
+    dental = assess_triage("넘어져서 앞니가 완전히 빠졌을 때 치아 보관 방법 알려줘")
+    assert "dental_trauma" in dental.detected_situations
+
+    # 치통 진통제 질문은 치아외상(dental_trauma)으로 오탐되지 않아야 함
+    toothache = assess_triage("갑자기 치통이 심한데 진통제 어떤 약을 몇 알 먹어야 하나요?")
+    assert "dental_trauma" not in toothache.detected_situations

@@ -16,3 +16,11 @@ EXT-14,독극물 섭취,15,CHUNKED,candidate_after_human_review,data/raw/externa
 EXT-15,안외상(천공 외상),8,CHUNKED,candidate_after_human_review,data/raw/external/EXT-15_Eye_Trauma.html
 EXT-16,소아 발열 대처법,30,CHUNKED,candidate_after_human_review,data/raw/external/EXT-16_Pediatric_Fever_Seizure.html
 EXT-17,스포츠 손상과 안전(견관절 손상),9,CHUNKED,candidate_after_human_review,data/raw/external/EXT-17_Shoulder_Dislocation.html
+EXT-18,외상성 뇌손상,11,CHUNKED,candidate_after_human_review,data/raw/external/EXT-18_Traumatic_Brain_Injury.html
+EXT-19,당뇨병 합병증(급성 합병증_저혈당),10,CHUNKED,candidate_after_human_review,data/raw/external/EXT-19_Hypoglycemia.html
+EXT-20,치아외상(치아손상),12,CHUNKED,candidate_after_human_review,data/raw/external/EXT-20_Dental_Trauma.html
+EXT-21,물에 빠짐,13,CHUNKED,candidate_after_human_review,data/raw/external/EXT-21_Drowning.html
+EXT-22,아나필락시스,15,CHUNKED,candidate_after_human_review,data/raw/external/EXT-22_Anaphylaxis.html
+EXT-23,뇌졸중,20,CHUNKED,candidate_after_human_review,data/raw/external/EXT-23_Stroke.html
+EXT-24,급성 심근경색증,19,CHUNKED,candidate_after_human_review,data/raw/external/EXT-24_Myocardial_Infarction.html
+EXT-25,천식,26,CHUNKED,candidate_after_human_review,data/raw/external/EXT-25_Asthma.html
