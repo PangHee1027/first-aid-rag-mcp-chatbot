@@ -240,3 +240,4 @@ python scripts/run_rag_mcp_demo.py --mode mcp-check
 - [04-부록. 프로젝트 회고 및 설계 의사결정](docs/04_project_retrospective.md)
 - [05. 시연 시나리오 및 데모 가이드](docs/05_demo_scenarios.md)
 - [06. 프로젝트 고민 및 설계 의사결정 근거 기록 (ADR)](docs/06_design_decisions_log.md)
+- [07. Flutter 모바일 앱 Figma 디자인 시안 & 토큰](docs/design/README.md)

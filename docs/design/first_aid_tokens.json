@@ -1,0 +1,30 @@
+{
+  "collection": "FirstAid Tokens",
+  "mode": "Light",
+  "fontFamily": "IBM Plex Sans KR",
+  "viewport": { "width": 390, "height": 844 },
+  "figmaFileKey": "AnTKnfoRk1b0zJts3h9Ahj",
+  "figmaUrl": "https://www.figma.com/design/AnTKnfoRk1b0zJts3h9Ahj/Untitled",
+  "colors": {
+    "emergency.red": "#DC2626",
+    "emergency.redSoft": "#FEF2F2",
+    "emergency.redBorder": "#FECACA",
+    "urgent.amber": "#D97706",
+    "urgent.amberSoft": "#FFFBEB",
+    "urgent.amberBorder": "#FDE68A",
+    "safe.teal": "#0D9488",
+    "safe.tealSoft": "#F0FDFA",
+    "brand.blue": "#2563EB",
+    "brand.blueSoft": "#EFF6FF",
+    "surface.bg": "#F8FAFC",
+    "surface.card": "#FFFFFF",
+    "surface.subtle": "#F1F5F9",
+    "border.default": "#E2E8F0",
+    "text.primary": "#0F172A",
+    "text.secondary": "#475569",
+    "text.muted": "#64748B",
+    "text.inverse": "#FFFFFF"
+  },
+  "spacing": { "xs": 4, "sm": 8, "md": 12, "lg": 16, "xl": 20 },
+  "radius": { "sm": 8, "md": 12, "lg": 16, "pill": 999 }
+}
