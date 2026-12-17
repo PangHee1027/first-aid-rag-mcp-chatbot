@@ -396,3 +396,42 @@
   - `flutter analyze`: **0 issues** (`material_ui` Flutter 3.50 최신 규격 준수).
   - `flutter test`: **All tests passed** (`01-A`→`01-B` SSE 119 선표시, 3탭 전환, 실시간 병상·AED 토글 위젯 테스트 통과).
   - `flutter build web --release`: **빌드 성공** (`Wasm dry run succeeded`).
+
+---
+
+### ADR-24. Phase C-1 멀티모달 1단계 — Push-to-Talk 인메모리 한국어 음성 인식(STT) 및 기기 내장 음성 안내(TTS) 구현
+- **고민:**
+  - 응급 현장에서 양손이 바쁘거나(가슴압박·지혈 중) 급박한 상황에서 텍스트 타이핑 대신 음성으로 질문하고 처치 안내를 귀로 들을 수 있어야 함.
+  - 다만 실시간 양방향 음성 스트리밍(Realtime API)은 비용이 높고 소음 환경에서 오동작할 위험이 크며, 환자 음성을 서버 디스크에 저장하면 의료 프라이버시 리스크가 발생함(`ADR-15` 원칙).
+- **설계 결정 (`src/services/voice_transcriber.py`, `src/api/routes.py`, `mobile/lib/services/voice_service.dart`, `mobile/lib/widgets/common_widgets.dart`, `mobile/lib/screens/chat_screen.dart`):**
+  1. **비용 최적화 + 프라이버시 Zero-Retention 백엔드 STT (`POST /api/v1/voice/transcribe`):**
+     - 업로드 오디오를 디스크에 기록하지 않고 `io.BytesIO` 인메모리로만 처리(`stored_on_disk: false`, 최대 10MB·허용 확장자/MIME 검증).
+     - `gpt-4o-mini-transcribe`를 1차 모델, `whisper-1`을 자동 폴백 모델로 적용하고, 응급의료 핵심 어휘(심폐소생술·아나필락시스·에피네프린·하임리히·자동심장충격기 등) 프롬프트 힌트를 주입해 한국어 인식률을 강화.
+  2. **Flutter Push-to-Talk 녹음 및 즉시 삭제 (`record` + `audio_io_helper`):**
+     - 하단 입력바 마이크 버튼 클릭으로 녹음 시작(빨간 녹음 타이머 바 + 취소/완료 전송 버튼), Android는 16kHz 모노 AAC(`.m4a`), Web은 Opus(`.webm`)로 경량 녹음(최대 60초 자동 종료).
+     - 녹음 종료 직후 바이트를 메모리로 읽어 전송하고 기기 임시 캐시 파일은 `finally`에서 즉시 삭제해 단말기 잔존 데이터도 차단.
+     - 인식된 한국어 텍스트는 기존 `POST /api/v1/chat/stream` 파이프라인으로 즉시 전송되어 **0.02초 119 레드플래그 선표시 + 공식 RAG 근거 응답**과 100% 통합.
+  3. **추가 API 비용 0원 온디바이스 한국어 음성 안내 (`flutter_tts`):**
+     - `sanitizeForKoreanSpeech()`로 마크다운 기호·URL·출처 태그를 제거하고, `call_119` 시 `"긴급 안내입니다. 지금 즉시 119에 신고하세요."`를 선두에 자동 삽입.
+     - 음성으로 질문한 경우 응답 완료 즉시 자동 재생, 상단 헤더 `음성 자동 읽기` 토글 및 응답 카드별 `🔊 음성 듣기 / ⏹️ 음성 중지` 버튼 제공.
+- **검증 결과:**
+  - `pytest tests -q`: **83 / 83 PASS (100%)** (신규 `tests/test_voice_stt.py` 3건: 400/413 검증, 인메모리 STT 모킹, `/api/v1/voice/transcribe` 엔드포인트 통합 테스트 포함).
+  - `flutter analyze`: **0 issues** · `flutter test`: **3 / 3 PASS** (스플래시, 지도 마커 상세 카드, Push-to-Talk 녹음→STT→119 SSE→한국어 TTS 위젯 테스트 통과).
+  - Android Release APK 무선 설치(`am start`, 세로 고정 유지) 및 Flutter Web 릴리즈 빌드 검증 완료.
+
+---
+
+### ADR-25. 비유적 OOD(은유·감정·일상 과장) 2단계 하이브리드 방어 및 일상 배경 실제 응급 오차단 방지
+- **고민:**
+  - 실사용 테스트에서 `"지금 내 옆에 짝 사랑에게 선 그어져서 눈물을 흘리며 쓰러져 가는 사람이 있어."` 같은 감정·연애 비유 문장이 1단계 규칙 OOD(IT·맛집·주식 위주)를 통과한 뒤, LLM 근거 검증(`EVIDENCE_GRADING_PROMPT`)에도 비유 OOD 판별 기준이 없어 실신 응급으로 오인되거나 단순 `refuse`로 처리되는 허점이 발견됨.
+  - 반대로 일상 단어(`주식`, `시험`, `카페`, `이별`, `게임`)를 무조건 1단계 차단하면 *"주식 차트 보던 아버지가 갑자기 말이 어눌해요"*, *"이별 충격으로 울다가 진짜 의식이 없어요"* 같은 **실제 신체 응급상황을 오차단(False Negative)**할 치명적 위험이 존재.
+- **설계 결정 (`src/services/protocol_lookup.py`, `src/rag/prompts.py`, `src/rag/graph.py`):**
+  1. **1단계 — 정밀 규칙 선차단 + 실제 신체 응급 보호막 (`detect_ood_query`):**
+     - `has_explicit_medical_context()`(환자·119·의식 없음·말이 어눌·화상·물집·과호흡 등)가 참이면 1단계 규칙 OOD(`ood_keywords` 포함)에서 **절대 오차단하지 않도록** 선보호.
+     - 명시적 의료 단서가 없을 때만 연애·감정·팬덤·소비·IT 비유 구문(`짝사랑`, `선 그어`, `직캠`, `멘탈 골절`, `노트북이 발작` 등)을 `~4ms` 내 즉시 `ood_block` 차단.
+  2. **2단계 — 의미 기반 LLM 비유 OOD 승격 (`EVIDENCE_GRADING_PROMPT` + `grade_evidence_node`):**
+     - `has_figurative_ood_signal()`이 감지되면(의료 단어가 함께 섞인 `"지갑이 심정지 상태야, 심폐소생술 해줘"` 포함) 성급한 `clarify`·`fast_pass`를 생략하고 기존 `llm_guard`를 반드시 거치도록 설계(추가 API 호출 비용 최소화, 일반 응급 질문의 고속 통과 유지).
+     - `EVIDENCE_GRADING_PROMPT`에 `is_ood` 판별 기준을 통합해, 사전에 없는 어떤 창의적 은유라도 실제 신체 응급이 아니면 `is_ood=True`, `call_119=False`, `red_flags=[]`, `route_taken="ood_block"`으로 승격.
+- **검증 결과:**
+  - `pytest tests -q`: **109 / 109 PASS (100%, 4.75s)** (`tests/test_figurative_ood.py` 26건 신규 추가).
+  - 라이브 `gpt-6-luna` + ChromaDB 20문항 실측(`scripts/run_figurative_ood_eval.py`): **20 / 20 PASS (100.0%)** — 1단계 규칙 OOD 4/4, 사전 미등록 창의적 비유 11/11(`ood_block`), 일상·감정 배경 실제 응급 5/5(오차단 0건, 119 판정 100%).

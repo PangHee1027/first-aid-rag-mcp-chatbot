@@ -27,7 +27,7 @@ jobs:
       - name: Install CI dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install pydantic python-dotenv fastapi uvicorn httpx pytest pytest-asyncio langgraph rank-bm25 mcp
+          pip install pydantic python-dotenv fastapi uvicorn python-multipart httpx pytest pytest-asyncio langgraph rank-bm25 mcp
 
       - name: Syntax check across codebase
         run: |

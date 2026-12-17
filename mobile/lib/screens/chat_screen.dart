@@ -1,20 +1,25 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../models/models.dart';
 import '../services/api_client.dart';
+import '../services/voice_service.dart';
 import '../theme/first_aid_tokens.dart';
 import '../widgets/common_widgets.dart';
 
-/// Tab 1: `01-A` 상담 시작(눈앞 관찰 1초 체크) + `01-B` AI 응급 상담(SSE + 0.02초 119 선표시).
+/// Tab 1: `01-A` 상담 시작(눈앞 관찰 1초 체크) + `01-B` AI 응급 상담(SSE + 0.02초 119 선표시 + 음성 STT/TTS).
 class ChatScreen extends StatefulWidget {
   const ChatScreen({
     super.key,
     required this.apiClient,
     required this.onNavigateToFacilities,
+    this.voiceController,
   });
 
   final FirstAidApiClient apiClient;
   final VoidCallback onNavigateToFacilities;
+  final VoiceController? voiceController;
 
   @override
   State<ChatScreen> createState() => _ChatScreenState();
@@ -32,6 +37,24 @@ class _ChatScreenState extends State<ChatScreen> {
   bool _showOptionalHistory = false;
   bool _isBusy = false;
   final List<ChatTurn> _turns = <ChatTurn>[];
+
+  late final VoiceController _voice;
+  late final bool _ownsVoiceController;
+  bool _isRecording = false;
+  bool _isTranscribing = false;
+  int _recordingSeconds = 0;
+  Timer? _recordingTimer;
+  bool _autoSpeak = false;
+  int? _speakingTurnIndex;
+
+  static const int _maxRecordingSeconds = 60;
+
+  @override
+  void initState() {
+    super.initState();
+    _ownsVoiceController = widget.voiceController == null;
+    _voice = widget.voiceController ?? DeviceVoiceController();
+  }
 
   static const List<String> _ageOptions = ['모름', '성인', '소아 1세+', '영아 1세미만'];
 
@@ -53,11 +76,163 @@ class _ChatScreenState extends State<ChatScreen> {
 
   @override
   void dispose() {
+    _recordingTimer?.cancel();
+    if (_ownsVoiceController) {
+      unawaited(_voice.dispose());
+    } else {
+      unawaited(_voice.stopSpeaking());
+    }
     _inputController.dispose();
     _conditionsController.dispose();
     _allergiesController.dispose();
     _scrollController.dispose();
     super.dispose();
+  }
+
+  Future<void> _stopSpeaking() async {
+    await _voice.stopSpeaking();
+    if (mounted && _speakingTurnIndex != null) {
+      setState(() => _speakingTurnIndex = null);
+    }
+  }
+
+  Future<void> _speakTurn(int turnIndex, ChatTurn turn) async {
+    if (_speakingTurnIndex == turnIndex) {
+      await _stopSpeaking();
+      return;
+    }
+    final spokenText = sanitizeForKoreanSpeech(
+      turn.streamingAnswer,
+      call119: turn.call119 || turn.emergencyLevel == 'critical_119',
+      redFlags: turn.redFlags,
+    );
+    if (spokenText.isEmpty) return;
+
+    setState(() => _speakingTurnIndex = turnIndex);
+    try {
+      await _voice.speak(
+        spokenText,
+        onComplete: () {
+          if (mounted && _speakingTurnIndex == turnIndex) {
+            setState(() => _speakingTurnIndex = null);
+          }
+        },
+      );
+    } catch (_) {
+      if (mounted) {
+        setState(() => _speakingTurnIndex = null);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('기기 음성 안내(TTS)를 실행하지 못했습니다. 기기 음성 엔진 설정을 확인해 주세요.'),
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _handleMicTap() async {
+    if (_isBusy || _isTranscribing) return;
+    if (_isRecording) {
+      await _finishRecordingAndTranscribe();
+    } else {
+      await _startVoiceRecording();
+    }
+  }
+
+  Future<void> _startVoiceRecording() async {
+    try {
+      final hasPermission = await _voice.hasMicPermission();
+      if (!hasPermission) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('마이크 권한이 필요합니다. 기기 설정에서 마이크 접근을 허용해 주세요.'),
+          ),
+        );
+        return;
+      }
+
+      await _stopSpeaking();
+      await _voice.startRecording();
+      if (!mounted) return;
+
+      _recordingTimer?.cancel();
+      setState(() {
+        _isRecording = true;
+        _recordingSeconds = 0;
+      });
+      _recordingTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+        if (!mounted || !_isRecording) {
+          timer.cancel();
+          return;
+        }
+        final next = _recordingSeconds + 1;
+        setState(() => _recordingSeconds = next);
+        if (next >= _maxRecordingSeconds) {
+          unawaited(_finishRecordingAndTranscribe());
+        }
+      });
+    } catch (_) {
+      _recordingTimer?.cancel();
+      if (!mounted) return;
+      setState(() => _isRecording = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('음성 녹음을 시작하지 못했습니다. 마이크 상태를 확인해 주세요.'),
+        ),
+      );
+    }
+  }
+
+  Future<void> _cancelVoiceRecording() async {
+    _recordingTimer?.cancel();
+    await _voice.cancelRecording();
+    if (!mounted) return;
+    setState(() {
+      _isRecording = false;
+      _recordingSeconds = 0;
+    });
+  }
+
+  Future<void> _finishRecordingAndTranscribe() async {
+    if (!_isRecording) return;
+    _recordingTimer?.cancel();
+    setState(() {
+      _isRecording = false;
+      _isTranscribing = true;
+    });
+
+    try {
+      final recorded = await _voice.stopRecording();
+      if (recorded == null || recorded.bytes.isEmpty) {
+        if (!mounted) return;
+        setState(() => _isTranscribing = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('녹음된 음성이 너무 짧습니다. 마이크 버튼을 누르고 천천히 말씀해 주세요.'),
+          ),
+        );
+        return;
+      }
+
+      final transcribedText = await widget.apiClient.transcribeVoice(
+        audioBytes: recorded.bytes,
+        filename: recorded.filename,
+        language: 'ko',
+      );
+      if (!mounted) return;
+      setState(() => _isTranscribing = false);
+      await _sendQuery(transcribedText, fromVoice: true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isTranscribing = false);
+      final rawMsg = e.toString().replaceFirst('Exception: ', '');
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('음성 인식 오류: $rawMsg'),
+        ),
+      );
+    }
   }
 
   void _scrollToBottom() {
@@ -72,10 +247,11 @@ class _ChatScreenState extends State<ChatScreen> {
     });
   }
 
-  Future<void> _sendQuery(String rawText) async {
+  Future<void> _sendQuery(String rawText, {bool fromVoice = false}) async {
     final text = rawText.trim();
     if (text.isEmpty || _isBusy) return;
 
+    await _stopSpeaking();
     _inputController.clear();
     final turn = ChatTurn(
       userQuestion: text,
@@ -83,6 +259,7 @@ class _ChatScreenState extends State<ChatScreen> {
       isStreaming: true,
     );
 
+    final turnIndex = _turns.length;
     setState(() {
       _turns.add(turn);
       _isBusy = true;
@@ -118,6 +295,11 @@ class _ChatScreenState extends State<ChatScreen> {
         _isBusy = false;
       });
       _scrollToBottom();
+
+      // 음성 질문으로 시작했거나 자동 읽기 토글이 켜져 있으면 기기 내장 한국어 TTS로 즉시 읽어줍니다.
+      if (fromVoice || _autoSpeak) {
+        unawaited(_speakTurn(turnIndex, turn));
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -143,6 +325,8 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Future<void> _resetConversation() async {
+    await _cancelVoiceRecording();
+    await _stopSpeaking();
     final oldId = _sessionId;
     setState(() {
       _turns.clear();
@@ -166,19 +350,75 @@ class _ChatScreenState extends State<ChatScreen> {
         EmergencyHeaderBar(
           title: 'AI 응급처치 상담',
           subtitle: isPreChat
-              ? '눈앞의 상태만 눌러도 바로 처치를 안내합니다'
-              : '질병관리청 25종 공식 근거 · SSE 실시간',
-          trailingExtra: isPreChat
-              ? null
-              : IconButton(
+              ? '눈앞의 상태나 음성 버튼으로 바로 처치를 안내합니다'
+              : '질병관리청 25종 공식 근거 · 음성 안내 지원',
+          trailingExtra: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Tooltip(
+                message: _autoSpeak ? '음성 자동 읽기 켜짐 (눌러서 끄기)' : '음성 자동 읽기 꺼짐 (눌러서 켜기)',
+                child: InkWell(
+                  key: const ValueKey('tts_auto_toggle'),
+                  borderRadius: BorderRadius.circular(18),
+                  onTap: () {
+                    final next = !_autoSpeak;
+                    setState(() => _autoSpeak = next);
+                    if (!next) {
+                      unawaited(_stopSpeaking());
+                    }
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          next
+                              ? '응답 음성 자동 읽기가 켜졌습니다.'
+                              : '응답 음성 자동 읽기가 꺼졌습니다. 카드별 듣기 버튼은 계속 사용할 수 있습니다.',
+                        ),
+                        duration: const Duration(seconds: 2),
+                      ),
+                    );
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: _autoSpeak
+                          ? FirstAidTokens.brandBlueSoft
+                          : FirstAidTokens.surfaceSubtle,
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(
+                        color: _autoSpeak
+                            ? FirstAidTokens.brandBlue.withValues(alpha: 0.4)
+                            : FirstAidTokens.borderDefault,
+                      ),
+                    ),
+                    child: Icon(
+                      _autoSpeak
+                          ? Icons.volume_up_rounded
+                          : Icons.volume_off_rounded,
+                      size: 16,
+                      color: _autoSpeak
+                          ? FirstAidTokens.brandBlue
+                          : FirstAidTokens.textMuted,
+                    ),
+                  ),
+                ),
+              ),
+              if (!isPreChat) ...[
+                const SizedBox(width: 4),
+                IconButton(
                   tooltip: '새 상담 시작',
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.all(6),
+                  constraints: const BoxConstraints(),
                   onPressed: _isBusy ? null : _resetConversation,
                   icon: const Icon(
                     Icons.refresh_rounded,
-                    size: 20,
+                    size: 19,
                     color: FirstAidTokens.textSecondary,
                   ),
                 ),
+              ],
+            ],
+          ),
         ),
         Expanded(
           child: isPreChat ? _buildPreChatTriageView() : _buildActiveChatView(),
@@ -186,9 +426,14 @@ class _ChatScreenState extends State<ChatScreen> {
         MultimodalInputBar(
           controller: _inputController,
           hintText: isPreChat
-              ? '건너뛰고 바로 상황 입력하기...'
-              : '증상이나 후속 상황을 입력하세요...',
+              ? '건너뛰고 입력하거나 마이크를 눌러 말하세요...'
+              : '증상이나 후속 상황을 입력/말하세요...',
           isBusy: _isBusy,
+          isRecording: _isRecording,
+          isTranscribing: _isTranscribing,
+          recordingSeconds: _recordingSeconds,
+          onMicTap: _handleMicTap,
+          onCancelRecording: _cancelVoiceRecording,
           onSubmit: () => _sendQuery(_inputController.text),
         ),
       ],
@@ -543,16 +788,22 @@ class _ChatScreenState extends State<ChatScreen> {
             ),
           );
         }
-        final turn = _turns[index - 1];
+        final turnIndex = index - 1;
+        final turn = _turns[turnIndex];
         final isLast = index == _turns.length;
-        return _buildTurnBlock(turn, isLast: isLast);
+        return _buildTurnBlock(turn, turnIndex: turnIndex, isLast: isLast);
       },
     );
   }
 
-  Widget _buildTurnBlock(ChatTurn turn, {required bool isLast}) {
+  Widget _buildTurnBlock(
+    ChatTurn turn, {
+    required int turnIndex,
+    required bool isLast,
+  }) {
     final resp = turn.finalResponse;
     final show119Banner = turn.call119 || turn.emergencyLevel == 'critical_119';
+    final isSpeakingThis = _speakingTurnIndex == turnIndex;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -596,17 +847,72 @@ class _ChatScreenState extends State<ChatScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // 0.02초 119 선표시 배지 또는 상태 배지
-              if (turn.triagePreview != null || resp != null)
+              // 0.02초 119 선표시 배지 + 기기 내장 한국어 음성 듣기/중지 버튼
+              if (turn.triagePreview != null ||
+                  resp != null ||
+                  (!turn.isStreaming && turn.streamingAnswer.isNotEmpty))
                 Padding(
                   padding: const EdgeInsets.only(bottom: 10),
-                  child: SeverityBadge(
-                    emergencyLevel: turn.emergencyLevel,
-                    call119: turn.call119,
-                    needsClarification: resp?.needsClarification ??
-                        turn.triagePreview?.needsClarification ??
-                        false,
-                    triageElapsedMs: turn.triagePreview?.elapsedMs,
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      if (turn.triagePreview != null || resp != null)
+                        SeverityBadge(
+                          emergencyLevel: turn.emergencyLevel,
+                          call119: turn.call119,
+                          needsClarification: resp?.needsClarification ??
+                              turn.triagePreview?.needsClarification ??
+                              false,
+                          triageElapsedMs: turn.triagePreview?.elapsedMs,
+                        ),
+                      if (!turn.isStreaming && turn.streamingAnswer.isNotEmpty)
+                        InkWell(
+                          key: ValueKey('tts_turn_btn_$turnIndex'),
+                          borderRadius: BorderRadius.circular(FirstAidTokens.radiusPill),
+                          onTap: () => _speakTurn(turnIndex, turn),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                            decoration: BoxDecoration(
+                              color: isSpeakingThis
+                                  ? FirstAidTokens.emergencyRedSoft
+                                  : FirstAidTokens.brandBlueSoft,
+                              borderRadius: BorderRadius.circular(FirstAidTokens.radiusPill),
+                              border: Border.all(
+                                color: isSpeakingThis
+                                    ? FirstAidTokens.emergencyRedBorder
+                                    : FirstAidTokens.brandBlue.withValues(alpha: 0.35),
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  isSpeakingThis
+                                      ? Icons.stop_rounded
+                                      : Icons.volume_up_rounded,
+                                  size: 14,
+                                  color: isSpeakingThis
+                                      ? FirstAidTokens.emergencyRed
+                                      : FirstAidTokens.brandBlue,
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  isSpeakingThis ? '음성 중지' : '음성 듣기',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: isSpeakingThis
+                                        ? FirstAidTokens.emergencyRed
+                                        : FirstAidTokens.brandBlue,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
                 ),
 

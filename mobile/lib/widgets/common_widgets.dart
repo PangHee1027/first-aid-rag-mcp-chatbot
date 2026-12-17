@@ -211,7 +211,7 @@ class SeverityBadge extends StatelessWidget {
   }
 }
 
-/// Figma `BottomPinnedChatInputBar` 구현 (📷 사진 예정 · 텍스트 · 🎙️ Push-to-Talk 예정 · 전송).
+/// Figma `BottomPinnedChatInputBar` 구현 (📷 사진 예정 · 텍스트 · 🎙️ Push-to-Talk STT · 전송).
 class MultimodalInputBar extends StatelessWidget {
   const MultimodalInputBar({
     super.key,
@@ -219,24 +219,136 @@ class MultimodalInputBar extends StatelessWidget {
     required this.hintText,
     required this.isBusy,
     required this.onSubmit,
+    this.isRecording = false,
+    this.isTranscribing = false,
+    this.recordingSeconds = 0,
+    this.onMicTap,
+    this.onCancelRecording,
   });
 
   final TextEditingController controller;
   final String hintText;
   final bool isBusy;
   final VoidCallback onSubmit;
+  final bool isRecording;
+  final bool isTranscribing;
+  final int recordingSeconds;
+  final VoidCallback? onMicTap;
+  final VoidCallback? onCancelRecording;
 
   void _showPhaseCNotice(BuildContext context, String feature) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('$feature 기능은 Phase C(ADR-15)에서 FastAPI 멀티모달 엔드포인트와 연동될 예정입니다.'),
+        content: Text('$feature 기능은 Phase C-2(ADR-15)에서 FastAPI 멀티모달 엔드포인트와 연동될 예정입니다.'),
         duration: const Duration(seconds: 2),
       ),
     );
   }
 
+  String _formatDuration(int totalSeconds) {
+    final mins = (totalSeconds ~/ 60).toString().padLeft(2, '0');
+    final secs = (totalSeconds % 60).toString().padLeft(2, '0');
+    return '$mins:$secs';
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (isRecording) {
+      return Container(
+        decoration: const BoxDecoration(
+          color: FirstAidTokens.emergencyRedSoft,
+          border: Border(top: BorderSide(color: FirstAidTokens.emergencyRedBorder)),
+        ),
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+        child: Row(
+          children: [
+            _SmallIconAction(
+              key: const ValueKey('ptt_cancel_button'),
+              icon: Icons.close_rounded,
+              bg: FirstAidTokens.surfaceCard,
+              fg: FirstAidTokens.textSecondary,
+              tooltip: '녹음 취소',
+              onTap: onCancelRecording,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                decoration: BoxDecoration(
+                  color: FirstAidTokens.surfaceCard,
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: FirstAidTokens.emergencyRedBorder),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.graphic_eq_rounded,
+                      size: 18,
+                      color: FirstAidTokens.emergencyRed,
+                    ),
+                    const SizedBox(width: 7),
+                    Expanded(
+                      child: Text(
+                        '녹음 중 ${_formatDuration(recordingSeconds)} · 완료 시 오른쪽 버튼',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: FirstAidTokens.emergencyRed,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            _SmallIconAction(
+              key: const ValueKey('ptt_stop_send_button'),
+              icon: Icons.stop_rounded,
+              bg: FirstAidTokens.emergencyRed,
+              fg: FirstAidTokens.textInverse,
+              tooltip: '녹음 완료 및 전송',
+              onTap: onMicTap,
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (isTranscribing) {
+      return Container(
+        decoration: const BoxDecoration(
+          color: FirstAidTokens.surfaceCard,
+          border: Border(top: BorderSide(color: FirstAidTokens.borderDefault)),
+        ),
+        padding: const EdgeInsets.fromLTRB(16, 13, 16, 13),
+        child: const Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(
+                strokeWidth: 2.2,
+                color: FirstAidTokens.brandBlue,
+              ),
+            ),
+            SizedBox(width: 10),
+            Text(
+              '음성을 한국어 텍스트로 인식 중입니다...',
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: FirstAidTokens.brandBlue,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
     return Container(
       decoration: const BoxDecoration(
         color: FirstAidTokens.surfaceCard,
@@ -249,7 +361,7 @@ class MultimodalInputBar extends StatelessWidget {
             icon: Icons.photo_camera_outlined,
             bg: FirstAidTokens.surfaceSubtle,
             fg: FirstAidTokens.textSecondary,
-            tooltip: '사진 촬영 (Phase C 예정)',
+            tooltip: '사진 촬영 (Phase C-2 예정)',
             onTap: () => _showPhaseCNotice(context, '스냅샷 사진 Visual Triage'),
           ),
           const SizedBox(width: 8),
@@ -277,11 +389,12 @@ class MultimodalInputBar extends StatelessWidget {
           ),
           const SizedBox(width: 8),
           _SmallIconAction(
-            icon: Icons.mic_none_rounded,
-            bg: FirstAidTokens.brandBlueSoft,
-            fg: FirstAidTokens.brandBlue,
-            tooltip: '버튼 음성 입력 Push-to-Talk (Phase C 예정)',
-            onTap: () => _showPhaseCNotice(context, '버튼형 음성 입력(Push-to-Talk STT)'),
+            key: const ValueKey('ptt_mic_button'),
+            icon: Icons.mic_rounded,
+            bg: isBusy ? FirstAidTokens.surfaceSubtle : FirstAidTokens.brandBlueSoft,
+            fg: isBusy ? FirstAidTokens.textMuted : FirstAidTokens.brandBlue,
+            tooltip: '음성 입력 (눌러서 녹음 시작)',
+            onTap: isBusy ? null : onMicTap,
           ),
           const SizedBox(width: 8),
           _SmallIconAction(
@@ -299,6 +412,7 @@ class MultimodalInputBar extends StatelessWidget {
 
 class _SmallIconAction extends StatelessWidget {
   const _SmallIconAction({
+    super.key,
     required this.icon,
     required this.bg,
     required this.fg,

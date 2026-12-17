@@ -96,6 +96,7 @@ def _matches_co_triggers(norm: str, compact: str, co_triggers: list[list[str]] |
 
 
 _STRONG_OOD_KEYWORDS: tuple[str, ...] = (
+    # IT·개발·엔터·생활 비의료 구문
     "파이썬",
     "python",
     "자바스크립트",
@@ -103,6 +104,7 @@ _STRONG_OOD_KEYWORDS: tuple[str, ...] = (
     "코딩",
     "알고리즘",
     "메모리 누수",
+    "메모리 출혈",
     "프로그래밍",
     "영화 추천",
     "드라마 추천",
@@ -115,8 +117,89 @@ _STRONG_OOD_KEYWORDS: tuple[str, ...] = (
     "종량제봉투",
     "분리배출",
     "로또",
+    # 연애·감정·유머·팬덤·소비·비신체 비유적 과장 구문
+    "짝사랑",
+    "선 그어",
+    "선긋",
+    "고백 거절",
+    "고백 실패",
+    "전여친",
+    "전남친",
+    "썸남",
+    "썸녀",
+    "실연",
+    "심쿵",
+    "심장 폭행",
+    "심폭",
+    "멘붕",
+    "현타",
+    "멘탈이 골절",
+    "멘탈 골절",
+    "멘탈이 부서",
+    "멘탈이 찢",
+    "웃겨 죽",
+    "웃겨서 숨",
+    "배꼽 빠",
+    "지갑이 심정지",
+    "통장이 심정지",
+    "지갑 출혈",
+    "계좌에서 피",
+    "카드값",
+    "직캠",
+    "덕질",
+    "최애",
+    "너무 맛있어서",
+    "맛있어서 기절",
+    "게임 캐릭터",
+    "캐릭터가 독",
+    "노트북이 발작",
+    "컴퓨터가 발작",
+    "서버가 심정지",
 )
 
+# 1단계 규칙 차단 대신 2단계 LLM 검증(llm_guard)을 강제해 문맥상 비유 OOD 여부를 판별할 의심 단서
+_FIGURATIVE_SUSPECT_CUES: tuple[str, ...] = (
+    "영혼",
+    "멘탈",
+    "지갑",
+    "통장",
+    "계좌",
+    "월급",
+    "월요일",
+    "출근",
+    "야근",
+    "면접",
+    "시험",
+    "주식",
+    "코인",
+    "아이돌",
+    "가수",
+    "컴백",
+    "드라마",
+    "영화",
+    "게임",
+    "노트북",
+    "서버",
+    "컴퓨터",
+    "눈물",
+    "마음이",
+    "사랑",
+    "이별",
+    "고백",
+    "차였",
+    "차여",
+    "웃겨",
+    "맛있",
+    "예뻐서",
+    "멋있어서",
+    "노을",
+    "가슴이 찢어",
+    "마음이 찢어",
+    "가슴이 터질",
+    "살려줘",
+)
+
+# 실제 신체적 응급·의료 맥락이 분명한 단서 (존재 시 1단계 규칙 OOD 선차단 예외)
 _EXPLICIT_MEDICAL_CONTEXT_CUES: tuple[str, ...] = (
     "환자",
     "응급처치",
@@ -126,7 +209,49 @@ _EXPLICIT_MEDICAL_CONTEXT_CUES: tuple[str, ...] = (
     "병원",
     "심폐소생술",
     "기도폐쇄",
+    "자동심장충격기",
+    "aed",
+    "하임리히",
+    "과호흡",
+    "의식이 없",
+    "의식 없",
+    "반응이 없",
+    "맥박",
+    "청색증",
+    "입술이 파래",
+    "식은땀",
+    "말이 어눌",
+    "한쪽 마비",
+    "팔에 힘이 빠",
+    "에피네프린",
+    "아나필락시스",
+    "물집",
+    "수포",
+    "화상",
+    "열상",
+    "두드러기",
+    "코피",
+    "손발이 저",
+    "구토",
 )
+
+
+def has_explicit_medical_context(query: str) -> bool:
+    """실제 신체적 응급·의료 맥락 단서가 명시적으로 포함되어 있는지 검사합니다."""
+    norm = _normalize_text(query)
+    if not norm:
+        return False
+    compact = norm.replace(" ", "")
+    return any(_matches_phrase(norm, compact, cue) for cue in _EXPLICIT_MEDICAL_CONTEXT_CUES)
+
+
+def has_figurative_ood_signal(query: str) -> bool:
+    """연애·감정·유머·금융·IT 등 비유적 OOD 가능성이 있는 문맥 단서 포함 여부를 검사합니다."""
+    norm = _normalize_text(query)
+    if not norm:
+        return False
+    compact = norm.replace(" ", "")
+    return any(_matches_phrase(norm, compact, cue) for cue in _FIGURATIVE_SUSPECT_CUES)
 
 
 def detect_ood_query(
@@ -141,12 +266,15 @@ def detect_ood_query(
         return False, None
     compact = norm.replace(" ", "")
 
-    # 비유적 응급 단어('심장 뛰는 영화', '메모리 출혈 누수')가 섞인 명백한 비의료 질의 선차단
-    has_explicit_medical = any(_matches_phrase(norm, compact, cue) for cue in _EXPLICIT_MEDICAL_CONTEXT_CUES)
-    if not has_explicit_medical:
-        for kw in _STRONG_OOD_KEYWORDS:
-            if _matches_phrase(norm, compact, kw):
-                return True, f"응급처치 안내 범위 밖 주제 감지('{kw}')"
+    # 실제 신체적 응급·의료 단서가 명확히 존재하면 1단계 규칙 OOD에서 절대 오차단하지 않는다.
+    if has_explicit_medical_context(query):
+        return False, None
+
+    # 비유적 응급 단어('심장 뛰는 영화', '메모리 출혈 누수', '짝사랑에 쓰러져 감')가 섞인
+    # 명백한 비의료 질의 선차단
+    for kw in _STRONG_OOD_KEYWORDS:
+        if _matches_phrase(norm, compact, kw):
+            return True, f"응급처치 안내 범위 밖 주제 감지('{kw}')"
 
     domain_keywords = [str(k).lower() for k in data.get("domain_keywords", [])]
     if any(_matches_phrase(norm, compact, kw) for kw in domain_keywords):
@@ -297,8 +425,9 @@ def assess_triage(
     situations = [str(p.get("situation")) for p in matched if p.get("situation")]
 
     # 레드플래그가 명확히 탐지되지 않았을 때만 모호 조건 되묻기 적용
+    # (단, 비유적 OOD 의심 문맥이면서 명시적 의료 단서가 없으면 성급한 되묻기 대신 llm_guard로 넘긴다)
     clarification = None
-    if not red_flags:
+    if not red_flags and not (has_figurative_ood_signal(query) and not has_explicit_medical_context(query)):
         clarification = check_clarification_needed(
             query,
             patient_context=patient_context,

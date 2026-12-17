@@ -6,6 +6,7 @@ import 'screens/facilities_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/splash_screen.dart';
 import 'services/api_client.dart';
+import 'services/voice_service.dart';
 import 'theme/first_aid_tokens.dart';
 
 Future<void> main() async {
@@ -21,11 +22,13 @@ class FirstAidApp extends StatelessWidget {
   const FirstAidApp({
     super.key,
     this.apiClient,
+    this.voiceController,
     this.showSplash = true,
     this.enableMapTiles = true,
   });
 
   final FirstAidApiClient? apiClient;
+  final VoiceController? voiceController;
   final bool showSplash;
   final bool enableMapTiles;
 
@@ -34,6 +37,7 @@ class FirstAidApp extends StatelessWidget {
     final resolvedClient = apiClient ?? FirstAidApiClient();
     Widget buildShell(BuildContext _) => FirstAidMainShell(
           apiClient: resolvedClient,
+          voiceController: voiceController,
           enableMapTiles: enableMapTiles,
         );
 
@@ -53,10 +57,12 @@ class FirstAidMainShell extends StatefulWidget {
   const FirstAidMainShell({
     super.key,
     required this.apiClient,
+    this.voiceController,
     this.enableMapTiles = true,
   });
 
   final FirstAidApiClient apiClient;
+  final VoiceController? voiceController;
   final bool enableMapTiles;
 
   @override
@@ -82,6 +88,7 @@ class _FirstAidMainShellState extends State<FirstAidMainShell> {
           children: [
             ChatScreen(
               apiClient: widget.apiClient,
+              voiceController: widget.voiceController,
               onNavigateToFacilities: () => _selectTab(2),
             ),
             HomeScreen(

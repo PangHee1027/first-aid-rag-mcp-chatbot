@@ -29,6 +29,8 @@ from src.rag.schemas import (
 from src.services.protocol_lookup import (
     assess_triage,
     format_protocol_summary_for_prompt,
+    has_explicit_medical_context,
+    has_figurative_ood_signal,
     lookup_protocols,
 )
 from src.utils.exceptions import (
@@ -341,16 +343,23 @@ def normalize_query_node(
     )
 
     if not assessment.is_ood and clarification is None:
-        _emit_triage(
-            triage_callback,
-            {
-                "emergency_level": emergency_level,
-                "call_119": call_119,
-                "red_flags": red_flag_labels,
-                "detected_situations": detected_situations,
-                "merge_mode": merge_mode,
-            },
+        # 비유적 OOD 의심 문맥이면서 명시적 의료 단서가 없을 때는 성급한 119 배너 선표시를 보류하고
+        # llm_guard 검증 이후 최종 응답에서 확정한다 (실제 신체 위급 단서가 있으면 0.02초 선표시 유지).
+        suppress_premature_triage = (
+            has_figurative_ood_signal(normalized)
+            and not has_explicit_medical_context(normalized)
         )
+        if not suppress_premature_triage:
+            _emit_triage(
+                triage_callback,
+                {
+                    "emergency_level": emergency_level,
+                    "call_119": call_119,
+                    "red_flags": red_flag_labels,
+                    "detected_situations": detected_situations,
+                    "merge_mode": merge_mode,
+                },
+            )
 
     return {
         "normalized_question": normalized,
@@ -516,42 +525,72 @@ def grade_evidence_node(
     has_hybrid_meta = any("lexical_overlap" in c.metadata for c in relevant)
 
     fast_threshold = _resolve_fast_guard_threshold(cfg)
+    effective_question = state.normalized_question or state.question
+    # 비유·일상 문맥 의심 단서가 섞여 있으면(심폐소생술·화상 같은 의료 단어가 함께 등장해도)
+    # 1단계 규칙에서 오차단하지 않는 대신, 2단계 llm_guard를 반드시 거쳐 실제 신체 응급과 비유를 정밀 구분한다.
+    figurative_suspect = has_figurative_ood_signal(effective_question)
     # 1) 기본 고신뢰(>= 0.60) + (정형 프로토콜 OR 어휘 일치 >= 0.25 OR 테스트 스텁)
-    # 2) OpenAI 임베딩 보정 구간(>= 0.40): 정형 프로토콜 매칭 + 어휘 일치(>= 0.15)가 모두 확인된 경우만 고속 통과
-    #    (미보유 응급주제는 matched_protocols=[]이므로 계속 엄격 LLM 검증을 거친다.)
-    can_fast_pass = sufficient and (
-        (
-            top_score >= FAST_GUARD_PASS_SCORE
-            and (bool(state.matched_protocols) or top_lex >= 0.25 or not has_hybrid_meta)
-        )
-        or (
-            fast_threshold < FAST_GUARD_PASS_SCORE
-            and top_score >= fast_threshold
-            and bool(state.matched_protocols)
-            and (top_lex >= 0.15 or not has_hybrid_meta)
+    # 2) OpenAI 임베딩 보정 구간(>= 0.35): 정형 프로토콜 매칭 + 어휘 일치(>= 0.15)가 모두 확인된 경우만 고속 통과
+    #    (미보유 응급주제 및 비유적 OOD 의심 문맥은 반드시 엄격 LLM 검증을 거친다.)
+    can_fast_pass = (
+        sufficient
+        and not figurative_suspect
+        and (
+            (
+                top_score >= FAST_GUARD_PASS_SCORE
+                and (bool(state.matched_protocols) or top_lex >= 0.25 or not has_hybrid_meta)
+            )
+            or (
+                fast_threshold < FAST_GUARD_PASS_SCORE
+                and top_score >= fast_threshold
+                and bool(state.matched_protocols)
+                and (top_lex >= 0.15 or not has_hybrid_meta)
+            )
         )
     )
     guard_mode = "fast_pass" if can_fast_pass else "score"
 
     rewrite_count_out = state.rewrite_count
-    if sufficient and enable_llm_grading and llm_client is not None and not can_fast_pass:
+    is_ood_out = state.is_ood
+    ood_reason_out = state.ood_reason
+    call_119_out = state.call_119
+    emergency_level_out = state.emergency_level
+    red_flags_out = list(state.red_flags)
+
+    # 검색 결과가 비어 있더라도 비유적 OOD 의심 질의라면 LLM에게 OOD 여부를 한 번 확인받아
+    # 근거 부족(refuse) 대신 정확한 도메인 외 안내(ood_block)로 분류한다.
+    should_run_llm_guard = (
+        enable_llm_grading
+        and llm_client is not None
+        and ((sufficient and not can_fast_pass) or (not sufficient and figurative_suspect))
+    )
+    if should_run_llm_guard:
         guard_mode = "llm_guard"
         try:
             prompt = EVIDENCE_GRADING_PROMPT.format(
-                question=state.normalized_question or state.question,
+                question=effective_question,
                 chunks=format_context_blocks(relevant),
             )
             raw = llm_client.complete(
-                "당신은 응급처치 검색 근거의 직접 관련성을 JSON으로 엄격히 판정하는 검증기입니다.",
+                "당신은 응급처치 질문의 실제 의료 여부(비유 OOD 판별 포함)와 검색 근거 관련성을 JSON으로 엄격히 판정하는 검증기입니다.",
                 prompt,
             )
             parsed = _parse_grading_json(raw)
             if parsed is not None:
-                if isinstance(parsed.get("sufficient"), bool):
+                if parsed.get("is_ood") is True:
+                    is_ood_out = True
+                    ood_reason_out = str(parsed.get("reason") or "비유적·비의료적 질의로 판정됨")
+                    sufficient = False
+                    relevant = []
+                    call_119_out = False
+                    emergency_level_out = "standard"
+                    red_flags_out = []
+                    rewrite_count_out = max(rewrite_count_out, _resolve_max_rewrite_loops(cfg))
+                elif isinstance(parsed.get("sufficient"), bool):
                     if not parsed["sufficient"]:
                         sufficient = False
                         relevant = []
-                        # 등록된 13종 정형 프로토콜에도 해당하지 않는 미보유 주제(독사·해파리·치통 등)는
+                        # 등록된 정형 프로토콜에도 해당하지 않는 미보유 주제(독사·해파리·치통 등)는
                         # 불필요한 재작성 루프를 생략하고 즉시 안전 거절로 전환
                         if not state.matched_protocols:
                             rewrite_count_out = max(rewrite_count_out, _resolve_max_rewrite_loops(cfg))
@@ -568,10 +607,16 @@ def grade_evidence_node(
 
     trace = list(state.trace_steps)
     trace.append(
-        f"grade(mode={guard_mode}, relevant={len(relevant)}, top={top_score:.2f}, lex={top_lex:.2f}, sufficient={sufficient})"
+        f"grade(mode={guard_mode}, relevant={len(relevant)}, top={top_score:.2f}, "
+        f"lex={top_lex:.2f}, ood={is_ood_out}, sufficient={sufficient})"
     )
 
     return {
+        "is_ood": is_ood_out,
+        "ood_reason": ood_reason_out,
+        "call_119": call_119_out,
+        "emergency_level": emergency_level_out,
+        "red_flags": red_flags_out,
         "relevant_chunks": relevant,
         "has_sufficient_evidence": sufficient,
         "rewrite_count": rewrite_count_out,

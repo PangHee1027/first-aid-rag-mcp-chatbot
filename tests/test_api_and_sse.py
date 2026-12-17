@@ -112,6 +112,7 @@ def test_chat_validation_ood_clarify_and_rag_response() -> None:
 
 def test_chat_sse_stream_and_session_lifecycle() -> None:
     client = _make_client()
+    client.delete("/api/v1/sessions/demo_sess")
 
     # 환자 컨텍스트 등록 (연령대=성인)
     ctx_res = client.put(

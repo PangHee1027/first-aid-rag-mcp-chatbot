@@ -205,6 +205,48 @@ class FirstAidApiClient {
     return NearbyFacilitiesResult.fromJson(json);
   }
 
+  /// `POST /api/v1/voice/transcribe` — Push-to-Talk 음성을 인메모리 STT로 한국어 텍스트 변환.
+  Future<String> transcribeVoice({
+    required Uint8List audioBytes,
+    String filename = 'voice.m4a',
+    String language = 'ko',
+  }) async {
+    final uri = Uri.parse('$baseUrl/api/v1/voice/transcribe');
+    final request = http.MultipartRequest('POST', uri)
+      ..fields['language'] = language
+      ..files.add(
+        http.MultipartFile.fromBytes(
+          'file',
+          audioBytes,
+          filename: filename,
+        ),
+      );
+
+    final streamed = await _client.send(request).timeout(const Duration(seconds: 30));
+    final resp = await http.Response.fromStream(streamed);
+    final bodyStr = utf8.decode(resp.bodyBytes);
+
+    if (resp.statusCode < 200 || resp.statusCode >= 300) {
+      String detail = '음성 인식 실패 (HTTP ${resp.statusCode})';
+      try {
+        final decoded = jsonDecode(bodyStr);
+        if (decoded is Map<String, dynamic> && decoded['detail'] != null) {
+          detail = decoded['detail'].toString();
+        }
+      } catch (_) {
+        // 기본 메시지 유지
+      }
+      throw Exception(detail);
+    }
+
+    final decoded = jsonDecode(bodyStr) as Map<String, dynamic>;
+    final text = (decoded['text'] ?? '').toString().trim();
+    if (text.isEmpty) {
+      throw Exception('음성이 인식되지 않았습니다. 조금 더 또렷하게 말씀해 주세요.');
+    }
+    return text;
+  }
+
   /// `DELETE /api/v1/sessions/{sessionId}` — 멀티턴 세션 초기화.
   Future<void> resetSession(String sessionId) async {
     try {

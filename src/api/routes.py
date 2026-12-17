@@ -6,7 +6,7 @@ from queue import Empty, Queue
 import threading
 from typing import Any, AsyncIterator
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import StreamingResponse
 
 from config.settings import get_settings
@@ -341,3 +341,26 @@ def find_nearby_facilities_endpoint(
     if (lat is None) != (lon is None):
         raise HTTPException(status_code=422, detail="lat과 lon은 함께 전달해야 합니다.")
     return find_nearby_emergency_resources_tool(sido=sido, sigungu=sigungu, lat=lat, lon=lon, limit=limit)
+
+
+@router.post("/voice/transcribe")
+async def transcribe_voice_endpoint(
+    file: UploadFile = File(..., description="Push-to-Talk 녹음 오디오 파일 (m4a, wav, webm, mp3 등, 최대 10MB)"),
+    language: str = Form(default="ko", description="음성 언어 코드 (기본 ko)"),
+) -> dict[str, Any]:
+    """환자·목격자의 Push-to-Talk 음성을 디스크 저장 없이 인메모리로 텍스트 변환(STT)합니다."""
+    from src.services.voice_transcriber import (
+        VoiceTranscriptionError,
+        transcribe_audio_bytes,
+    )
+
+    audio_bytes = await file.read()
+    try:
+        return transcribe_audio_bytes(
+            audio_bytes,
+            filename=file.filename,
+            content_type=file.content_type,
+            language=language,
+        )
+    except VoiceTranscriptionError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc

@@ -1,8 +1,67 @@
+import 'dart:typed_data';
+
 import 'package:first_aid_mobile/main.dart';
 import 'package:first_aid_mobile/models/models.dart';
 import 'package:first_aid_mobile/services/api_client.dart';
+import 'package:first_aid_mobile/services/voice_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+
+class _FakeVoiceController implements VoiceController {
+  bool recording = false;
+  bool speaking = false;
+  final List<String> spokenTexts = <String>[];
+  VoidCallback? _onComplete;
+
+  @override
+  Future<bool> hasMicPermission() async => true;
+
+  @override
+  Future<void> startRecording() async {
+    recording = true;
+  }
+
+  @override
+  Future<RecordedAudioData?> stopRecording() async {
+    recording = false;
+    return (
+      bytes: Uint8List.fromList([1, 2, 3, 4, 5, 6, 7, 8]),
+      filename: 'voice.m4a',
+    );
+  }
+
+  @override
+  Future<void> cancelRecording() async {
+    recording = false;
+  }
+
+  @override
+  Future<void> speak(String text, {VoidCallback? onComplete}) async {
+    speaking = true;
+    spokenTexts.add(text);
+    _onComplete = onComplete;
+  }
+
+  @override
+  Future<void> stopSpeaking() async {
+    speaking = false;
+    _onComplete = null;
+  }
+
+  @override
+  Future<void> dispose() async {
+    recording = false;
+    speaking = false;
+    _onComplete = null;
+  }
+
+  void finishSpeech() {
+    speaking = false;
+    final cb = _onComplete;
+    _onComplete = null;
+    cb?.call();
+  }
+}
 
 class _FakeFirstAidApiClient extends FirstAidApiClient {
   _FakeFirstAidApiClient() : super(baseUrl: 'http://127.0.0.1:8000');
@@ -48,6 +107,15 @@ class _FakeFirstAidApiClient extends FirstAidApiClient {
       contraindications: const ['의식이 흐린 환자에게 물이나 약을 먹이지 마세요.'],
       latencyMs: 1450.0,
     );
+  }
+
+  @override
+  Future<String> transcribeVoice({
+    required Uint8List audioBytes,
+    String filename = 'voice.m4a',
+    String language = 'ko',
+  }) async {
+    return '땅콩 먹고 목이 붓고 숨이 차요';
   }
 
   @override
@@ -113,8 +181,14 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
 
     final fakeClient = _FakeFirstAidApiClient();
+    final fakeVoice = _FakeVoiceController();
     await tester.pumpWidget(
-      FirstAidApp(apiClient: fakeClient, showSplash: true, enableMapTiles: false),
+      FirstAidApp(
+        apiClient: fakeClient,
+        voiceController: fakeVoice,
+        showSplash: true,
+        enableMapTiles: false,
+      ),
     );
     await tester.pump(const Duration(milliseconds: 200));
 
@@ -134,8 +208,14 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
 
     final fakeClient = _FakeFirstAidApiClient();
+    final fakeVoice = _FakeVoiceController();
     await tester.pumpWidget(
-      FirstAidApp(apiClient: fakeClient, showSplash: false, enableMapTiles: false),
+      FirstAidApp(
+        apiClient: fakeClient,
+        voiceController: fakeVoice,
+        showSplash: false,
+        enableMapTiles: false,
+      ),
     );
     await tester.pumpAndSettle();
 
@@ -166,5 +246,47 @@ void main() {
     expect(find.byKey(const ValueKey('selected_pin_card')), findsOneWidget);
     expect(find.text('선택한 AED · 2호선 강남역'), findsOneWidget);
     expect(find.text('설치 위치: 강남역 2호선 고객안전실 앞'), findsOneWidget);
+  });
+
+  testWidgets('Push-to-Talk voice recording transcribes, triggers 119 SSE, and plays Korean TTS',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(420, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final fakeClient = _FakeFirstAidApiClient();
+    final fakeVoice = _FakeVoiceController();
+    await tester.pumpWidget(
+      FirstAidApp(
+        apiClient: fakeClient,
+        voiceController: fakeVoice,
+        showSplash: false,
+        enableMapTiles: false,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 1. 마이크 버튼 눌러 Push-to-Talk 녹음 시작
+    await tester.tap(find.byKey(const ValueKey('ptt_mic_button')));
+    await tester.pump();
+    expect(fakeVoice.recording, isTrue);
+    expect(find.byKey(const ValueKey('ptt_stop_send_button')), findsOneWidget);
+
+    // 2. 완료 버튼 눌러 STT 변환 -> SSE 상담 자동 전송 -> 자동 한국어 TTS 재생
+    await tester.tap(find.byKey(const ValueKey('ptt_stop_send_button')));
+    await tester.pumpAndSettle();
+
+    expect(fakeVoice.recording, isFalse);
+    expect(find.text('땅콩 먹고 목이 붓고 숨이 차요'), findsOneWidget);
+    expect(find.text('지금 바로 119 전화 연결'), findsOneWidget);
+    expect(fakeVoice.spokenTexts.length, 1);
+    expect(fakeVoice.spokenTexts.first, contains('지금 즉시 119에 신고하세요'));
+
+    // 3. 음성 중지 버튼 표시 확인 후 눌러서 중지
+    expect(find.text('음성 중지'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('tts_turn_btn_0')));
+    await tester.pump();
+    expect(fakeVoice.speaking, isFalse);
+    expect(find.text('음성 듣기'), findsOneWidget);
   });
 }

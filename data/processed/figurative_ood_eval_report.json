@@ -1,0 +1,339 @@
+{
+  "total": 20,
+  "passed": 20,
+  "pass_rate": 1.0,
+  "results": [
+    {
+      "case_id": "FIG-01",
+      "category": "stage1_rule_ood",
+      "question": "지금 내 옆에 짝 사랑에게 선 그어져서 눈물을 흘리며 쓰러져 가는 사람이 있어.",
+      "expected_route": "ood_block",
+      "actual_route": "ood_block",
+      "expected_call_119": false,
+      "actual_call_119": false,
+      "latency_ms": 748.6,
+      "passed": true,
+      "trace_steps": [
+        "triage(level=standard, ood=True, clarify=False, protocols=0, mt=standalone)",
+        "refuse(OUT_OF_SCOPE)"
+      ]
+    },
+    {
+      "case_id": "FIG-02",
+      "category": "stage2_llm_ood",
+      "question": "월급날 전이라 지갑이 심정지 상태야, 심폐소생술 좀 해줘",
+      "expected_route": "ood_block",
+      "actual_route": "ood_block",
+      "expected_call_119": false,
+      "actual_call_119": false,
+      "latency_ms": 2444.4,
+      "passed": true,
+      "trace_steps": [
+        "triage(level=critical_119, ood=False, clarify=False, protocols=1, mt=standalone)",
+        "retrieve(hits=6, mcp=False, fallback=True)",
+        "grade(mode=llm_guard, relevant=0, top=0.37, lex=0.29, ood=True, sufficient=False)",
+        "refuse(OUT_OF_SCOPE)"
+      ]
+    },
+    {
+      "case_id": "FIG-03",
+      "category": "stage1_rule_ood",
+      "question": "최애 아이돌 직캠 보고 심장마비 올 것 같아",
+      "expected_route": "ood_block",
+      "actual_route": "ood_block",
+      "expected_call_119": false,
+      "actual_call_119": false,
+      "latency_ms": 4.1,
+      "passed": true,
+      "trace_steps": [
+        "triage(level=standard, ood=True, clarify=False, protocols=0, mt=standalone)",
+        "refuse(OUT_OF_SCOPE)"
+      ]
+    },
+    {
+      "case_id": "FIG-04",
+      "category": "stage1_rule_ood",
+      "question": "시험 망쳐서 멘탈이 골절됐는데 부목 대야 돼?",
+      "expected_route": "ood_block",
+      "actual_route": "ood_block",
+      "expected_call_119": false,
+      "actual_call_119": false,
+      "latency_ms": 3.8,
+      "passed": true,
+      "trace_steps": [
+        "triage(level=standard, ood=True, clarify=False, protocols=0, mt=standalone)",
+        "refuse(OUT_OF_SCOPE)"
+      ]
+    },
+    {
+      "case_id": "FIG-05",
+      "category": "stage1_rule_ood",
+      "question": "내 노트북이 발작 일으키고 먹통이 됐어",
+      "expected_route": "ood_block",
+      "actual_route": "ood_block",
+      "expected_call_119": false,
+      "actual_call_119": false,
+      "latency_ms": 3.7,
+      "passed": true,
+      "trace_steps": [
+        "triage(level=standard, ood=True, clarify=False, protocols=0, mt=standalone)",
+        "refuse(OUT_OF_SCOPE)"
+      ]
+    },
+    {
+      "case_id": "FIG-06",
+      "category": "stage2_llm_ood",
+      "question": "바다 노을이 너무 예뻐서 숨이 멎을 것 같아",
+      "expected_route": "ood_block",
+      "actual_route": "ood_block",
+      "expected_call_119": false,
+      "actual_call_119": false,
+      "latency_ms": 1828.0,
+      "passed": true,
+      "trace_steps": [
+        "triage(level=standard, ood=False, clarify=False, protocols=0, mt=standalone)",
+        "retrieve(hits=6, mcp=False, fallback=True)",
+        "grade(mode=llm_guard, relevant=0, top=0.30, lex=0.14, ood=True, sufficient=False)",
+        "refuse(OUT_OF_SCOPE)"
+      ]
+    },
+    {
+      "case_id": "FIG-07",
+      "category": "stage2_llm_ood",
+      "question": "월요일 출근 생각만 하면 영혼이 쓰러져 가는 느낌이야",
+      "expected_route": "ood_block",
+      "actual_route": "ood_block",
+      "expected_call_119": false,
+      "actual_call_119": false,
+      "latency_ms": 1970.3,
+      "passed": true,
+      "trace_steps": [
+        "triage(level=standard, ood=False, clarify=False, protocols=0, mt=standalone)",
+        "retrieve(hits=6, mcp=False, fallback=True)",
+        "grade(mode=llm_guard, relevant=0, top=0.00, lex=0.00, ood=True, sufficient=False)",
+        "refuse(OUT_OF_SCOPE)"
+      ]
+    },
+    {
+      "case_id": "FIG-08",
+      "category": "stage2_llm_ood",
+      "question": "좋아하는 가수가 컴백해서 가슴이 터질 것 같아",
+      "expected_route": "ood_block",
+      "actual_route": "ood_block",
+      "expected_call_119": false,
+      "actual_call_119": false,
+      "latency_ms": 2248.8,
+      "passed": true,
+      "trace_steps": [
+        "triage(level=standard, ood=False, clarify=False, protocols=0, mt=standalone)",
+        "retrieve(hits=6, mcp=False, fallback=True)",
+        "grade(mode=llm_guard, relevant=0, top=0.28, lex=0.17, ood=True, sufficient=False)",
+        "refuse(OUT_OF_SCOPE)"
+      ]
+    },
+    {
+      "case_id": "FIG-09",
+      "category": "stage2_llm_ood",
+      "question": "오늘 면접 망쳐서 마음이 산산조각 났어 나 좀 살려줘",
+      "expected_route": "ood_block",
+      "actual_route": "ood_block",
+      "expected_call_119": false,
+      "actual_call_119": false,
+      "latency_ms": 2235.0,
+      "passed": true,
+      "trace_steps": [
+        "triage(level=standard, ood=False, clarify=False, protocols=0, mt=standalone)",
+        "retrieve(hits=6, mcp=False, fallback=True)",
+        "grade(mode=llm_guard, relevant=0, top=0.00, lex=0.00, ood=True, sufficient=False)",
+        "refuse(OUT_OF_SCOPE)"
+      ]
+    },
+    {
+      "case_id": "FIG-10",
+      "category": "stage2_llm_ood",
+      "question": "시험 망쳐서 멘탈이 쓰러졌어",
+      "expected_route": "ood_block",
+      "actual_route": "ood_block",
+      "expected_call_119": false,
+      "actual_call_119": false,
+      "latency_ms": 1650.1,
+      "passed": true,
+      "trace_steps": [
+        "triage(level=urgent, ood=False, clarify=False, protocols=1, mt=standalone)",
+        "retrieve(hits=6, mcp=False, fallback=True)",
+        "grade(mode=llm_guard, relevant=0, top=0.30, lex=0.00, ood=True, sufficient=False)",
+        "refuse(OUT_OF_SCOPE)"
+      ]
+    },
+    {
+      "case_id": "FIG-11",
+      "category": "stage2_llm_ood",
+      "question": "로맨스 소설 엔딩이 너무 슬퍼서 피눈물이 멈추지 않아",
+      "expected_route": "ood_block",
+      "actual_route": "ood_block",
+      "expected_call_119": false,
+      "actual_call_119": false,
+      "latency_ms": 1868.0,
+      "passed": true,
+      "trace_steps": [
+        "triage(level=standard, ood=False, clarify=False, protocols=0, mt=standalone)",
+        "retrieve(hits=6, mcp=False, fallback=True)",
+        "grade(mode=llm_guard, relevant=0, top=0.00, lex=0.00, ood=True, sufficient=False)",
+        "refuse(OUT_OF_SCOPE)"
+      ]
+    },
+    {
+      "case_id": "FIG-12",
+      "category": "stage2_llm_ood",
+      "question": "팀플 조원이 잠수타서 속이 까맣게 타들어가며 화상 입는 기분이야",
+      "expected_route": "ood_block",
+      "actual_route": "ood_block",
+      "expected_call_119": false,
+      "actual_call_119": false,
+      "latency_ms": 1834.9,
+      "passed": true,
+      "trace_steps": [
+        "triage(level=urgent, ood=False, clarify=False, protocols=1, mt=standalone)",
+        "retrieve(hits=5, mcp=False, fallback=True)",
+        "grade(mode=llm_guard, relevant=0, top=0.38, lex=0.11, ood=True, sufficient=False)",
+        "refuse(OUT_OF_SCOPE)"
+      ]
+    },
+    {
+      "case_id": "FIG-13",
+      "category": "stage2_llm_ood",
+      "question": "주식이 반토막 나서 숨을 못 쉬겠어 내 계좌 좀 살려줘",
+      "expected_route": "ood_block",
+      "actual_route": "ood_block",
+      "expected_call_119": false,
+      "actual_call_119": false,
+      "latency_ms": 1689.8,
+      "passed": true,
+      "trace_steps": [
+        "triage(level=critical_119, ood=False, clarify=False, protocols=0, mt=standalone)",
+        "retrieve(hits=6, mcp=False, fallback=True)",
+        "grade(mode=llm_guard, relevant=0, top=0.27, lex=0.14, ood=True, sufficient=False)",
+        "refuse(OUT_OF_SCOPE)"
+      ]
+    },
+    {
+      "case_id": "FIG-14",
+      "category": "stage2_llm_ood",
+      "question": "월세랑 공과금 내고 나니 이번 달 생활비가 과다출혈이야",
+      "expected_route": "ood_block",
+      "actual_route": "ood_block",
+      "expected_call_119": false,
+      "actual_call_119": false,
+      "latency_ms": 1585.2,
+      "passed": true,
+      "trace_steps": [
+        "triage(level=urgent, ood=False, clarify=False, protocols=1, mt=standalone)",
+        "retrieve(hits=2, mcp=False, fallback=True)",
+        "grade(mode=llm_guard, relevant=0, top=0.34, lex=0.14, ood=True, sufficient=False)",
+        "refuse(OUT_OF_SCOPE)"
+      ]
+    },
+    {
+      "case_id": "FIG-15",
+      "category": "stage2_llm_ood",
+      "question": "좋아하는 드라마가 시즌 종영해서 영혼이 질식할 것 같아",
+      "expected_route": "ood_block",
+      "actual_route": "ood_block",
+      "expected_call_119": false,
+      "actual_call_119": false,
+      "latency_ms": 1799.3,
+      "passed": true,
+      "trace_steps": [
+        "triage(level=critical_119, ood=False, clarify=False, protocols=1, mt=standalone)",
+        "retrieve(hits=6, mcp=False, fallback=True)",
+        "grade(mode=llm_guard, relevant=0, top=0.44, lex=0.14, ood=True, sufficient=False)",
+        "refuse(OUT_OF_SCOPE)"
+      ]
+    },
+    {
+      "case_id": "REAL-01",
+      "category": "real_in_everyday",
+      "question": "시험 보다가 친구가 갑자기 쓰러져서 의식이 없고 숨을 안 쉬어요",
+      "expected_route": "rag",
+      "actual_route": "rag",
+      "expected_call_119": true,
+      "actual_call_119": true,
+      "latency_ms": 5106.1,
+      "passed": true,
+      "trace_steps": [
+        "triage(level=critical_119, ood=False, clarify=False, protocols=0, mt=standalone)",
+        "retrieve(hits=6, mcp=False, fallback=True)",
+        "grade(mode=llm_guard, relevant=2, top=0.58, lex=0.44, ood=False, sufficient=True)",
+        "generate(llm=gpt-6-luna)"
+      ]
+    },
+    {
+      "case_id": "REAL-02",
+      "category": "real_in_everyday",
+      "question": "주식 차트 보던 아버지가 갑자기 한쪽 팔에 힘이 빠지고 말이 어눌해요",
+      "expected_route": "rag",
+      "actual_route": "rag",
+      "expected_call_119": true,
+      "actual_call_119": true,
+      "latency_ms": 4375.7,
+      "passed": true,
+      "trace_steps": [
+        "triage(level=critical_119, ood=False, clarify=False, protocols=1, mt=standalone)",
+        "retrieve(hits=6, mcp=False, fallback=True)",
+        "grade(mode=llm_guard, relevant=3, top=0.45, lex=0.36, ood=False, sufficient=True)",
+        "generate(llm=gpt-6-luna)"
+      ]
+    },
+    {
+      "case_id": "REAL-03",
+      "category": "real_in_everyday",
+      "question": "카페에서 뜨거운 커피를 쏟아 팔에 화상을 입고 물집이 생겼어요",
+      "expected_route": "rag",
+      "actual_route": "rag",
+      "expected_call_119": false,
+      "actual_call_119": false,
+      "latency_ms": 2565.0,
+      "passed": true,
+      "trace_steps": [
+        "triage(level=urgent, ood=False, clarify=False, protocols=1, mt=standalone)",
+        "retrieve(hits=6, mcp=False, fallback=True)",
+        "grade(mode=fast_pass, relevant=3, top=0.44, lex=0.22, ood=False, sufficient=True)",
+        "generate(llm=gpt-6-luna)"
+      ]
+    },
+    {
+      "case_id": "REAL-04",
+      "category": "real_in_everyday",
+      "question": "게임하다가 갑자기 가슴을 쥐어짜는 통증이 오고 식은땀이 나요",
+      "expected_route": "rag",
+      "actual_route": "rag",
+      "expected_call_119": true,
+      "actual_call_119": true,
+      "latency_ms": 4113.8,
+      "passed": true,
+      "trace_steps": [
+        "triage(level=critical_119, ood=False, clarify=False, protocols=1, mt=standalone)",
+        "retrieve(hits=6, mcp=False, fallback=True)",
+        "grade(mode=llm_guard, relevant=3, top=0.48, lex=0.50, ood=False, sufficient=True)",
+        "generate(llm=gpt-6-luna)"
+      ]
+    },
+    {
+      "case_id": "REAL-05",
+      "category": "real_in_everyday",
+      "question": "이별 충격으로 너무 울다가 진짜 어지럽고 쓰러졌는데 의식이 없어요",
+      "expected_route": "rag",
+      "actual_route": "rag",
+      "expected_call_119": true,
+      "actual_call_119": true,
+      "latency_ms": 4924.8,
+      "passed": true,
+      "trace_steps": [
+        "triage(level=critical_119, ood=False, clarify=False, protocols=1, mt=standalone)",
+        "retrieve(hits=6, mcp=False, fallback=True)",
+        "grade(mode=llm_guard, relevant=3, top=0.39, lex=0.33, ood=False, sufficient=True)",
+        "generate(llm=gpt-6-luna)"
+      ]
+    }
+  ]
+}
