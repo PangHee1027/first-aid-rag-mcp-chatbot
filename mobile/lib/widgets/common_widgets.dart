@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -211,7 +213,7 @@ class SeverityBadge extends StatelessWidget {
   }
 }
 
-/// Figma `BottomPinnedChatInputBar` 구현 (📷 사진 예정 · 텍스트 · 🎙️ Push-to-Talk STT · 전송).
+/// Figma `BottomPinnedChatInputBar` 구현 (📷 스냅샷 사진 Visual Triage · 텍스트 · 🎙️ Push-to-Talk STT · 전송).
 class MultimodalInputBar extends StatelessWidget {
   const MultimodalInputBar({
     super.key,
@@ -224,6 +226,9 @@ class MultimodalInputBar extends StatelessWidget {
     this.recordingSeconds = 0,
     this.onMicTap,
     this.onCancelRecording,
+    this.onCameraTap,
+    this.pendingPhotoBytes,
+    this.onRemovePendingPhoto,
   });
 
   final TextEditingController controller;
@@ -235,15 +240,9 @@ class MultimodalInputBar extends StatelessWidget {
   final int recordingSeconds;
   final VoidCallback? onMicTap;
   final VoidCallback? onCancelRecording;
-
-  void _showPhaseCNotice(BuildContext context, String feature) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('$feature 기능은 Phase C-2(ADR-15)에서 FastAPI 멀티모달 엔드포인트와 연동될 예정입니다.'),
-        duration: const Duration(seconds: 2),
-      ),
-    );
-  }
+  final VoidCallback? onCameraTap;
+  final Uint8List? pendingPhotoBytes;
+  final VoidCallback? onRemovePendingPhoto;
 
   String _formatDuration(int totalSeconds) {
     final mins = (totalSeconds ~/ 60).toString().padLeft(2, '0');
@@ -349,60 +348,143 @@ class MultimodalInputBar extends StatelessWidget {
       );
     }
 
+    final hasPendingPhoto = pendingPhotoBytes != null && pendingPhotoBytes!.isNotEmpty;
+
     return Container(
       decoration: const BoxDecoration(
         color: FirstAidTokens.surfaceCard,
         border: Border(top: BorderSide(color: FirstAidTokens.borderDefault)),
       ),
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-      child: Row(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          _SmallIconAction(
-            icon: Icons.photo_camera_outlined,
-            bg: FirstAidTokens.surfaceSubtle,
-            fg: FirstAidTokens.textSecondary,
-            tooltip: '사진 촬영 (Phase C-2 예정)',
-            onTap: () => _showPhaseCNotice(context, '스냅샷 사진 Visual Triage'),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: TextField(
-              controller: controller,
-              enabled: !isBusy,
-              textInputAction: TextInputAction.send,
-              onSubmitted: (_) => onSubmit(),
-              style: const TextStyle(fontSize: 13, color: FirstAidTokens.textPrimary),
-              decoration: InputDecoration(
-                hintText: hintText,
-                hintStyle: const TextStyle(fontSize: 12, color: FirstAidTokens.textMuted),
-                filled: true,
-                fillColor: FirstAidTokens.surfaceSubtle,
-                isDense: true,
-                contentPadding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(20),
-                  borderSide: BorderSide.none,
+          if (hasPendingPhoto) ...[
+            Container(
+              key: const ValueKey('pending_photo_preview'),
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: FirstAidTokens.brandBlueSoft,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: FirstAidTokens.brandBlue.withValues(alpha: 0.35),
                 ),
               ),
+              child: Row(
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: Image.memory(
+                      pendingPhotoBytes!,
+                      width: 44,
+                      height: 44,
+                      fit: BoxFit.cover,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '스냅샷 사진 첨부됨 · 바로 전송 가능',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: FirstAidTokens.brandBlue,
+                          ),
+                        ),
+                        SizedBox(height: 2),
+                        Text(
+                          '증상 메모를 적거나 전송 버튼을 누르세요 (서버 미저장)',
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            color: FirstAidTokens.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    key: const ValueKey('remove_pending_photo_button'),
+                    tooltip: '첨부 사진 제거',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: isBusy ? null : onRemovePendingPhoto,
+                    icon: const Icon(
+                      Icons.close_rounded,
+                      size: 18,
+                      color: FirstAidTokens.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
             ),
-          ),
-          const SizedBox(width: 8),
-          _SmallIconAction(
-            key: const ValueKey('ptt_mic_button'),
-            icon: Icons.mic_rounded,
-            bg: isBusy ? FirstAidTokens.surfaceSubtle : FirstAidTokens.brandBlueSoft,
-            fg: isBusy ? FirstAidTokens.textMuted : FirstAidTokens.brandBlue,
-            tooltip: '음성 입력 (눌러서 녹음 시작)',
-            onTap: isBusy ? null : onMicTap,
-          ),
-          const SizedBox(width: 8),
-          _SmallIconAction(
-            icon: isBusy ? Icons.hourglass_top_rounded : Icons.send_rounded,
-            bg: isBusy ? FirstAidTokens.textMuted : FirstAidTokens.brandBlue,
-            fg: FirstAidTokens.textInverse,
-            tooltip: '전송',
-            onTap: isBusy ? null : onSubmit,
+          ],
+          Row(
+            children: [
+              _SmallIconAction(
+                key: const ValueKey('photo_camera_button'),
+                icon: hasPendingPhoto
+                    ? Icons.photo_camera_rounded
+                    : Icons.photo_camera_outlined,
+                bg: isBusy
+                    ? FirstAidTokens.surfaceSubtle
+                    : hasPendingPhoto
+                        ? FirstAidTokens.brandBlueSoft
+                        : FirstAidTokens.surfaceSubtle,
+                fg: isBusy
+                    ? FirstAidTokens.textMuted
+                    : hasPendingPhoto
+                        ? FirstAidTokens.brandBlue
+                        : FirstAidTokens.textSecondary,
+                tooltip: '사진 촬영 / 앨범 선택 (Visual Triage)',
+                onTap: isBusy ? null : onCameraTap,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: TextField(
+                  controller: controller,
+                  enabled: !isBusy,
+                  textInputAction: TextInputAction.send,
+                  onSubmitted: (_) => onSubmit(),
+                  style: const TextStyle(fontSize: 13, color: FirstAidTokens.textPrimary),
+                  decoration: InputDecoration(
+                    hintText: hasPendingPhoto
+                        ? '사진에 대한 설명을 추가하거나 바로 전송...'
+                        : hintText,
+                    hintStyle: const TextStyle(fontSize: 12, color: FirstAidTokens.textMuted),
+                    filled: true,
+                    fillColor: FirstAidTokens.surfaceSubtle,
+                    isDense: true,
+                    contentPadding:
+                        const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(20),
+                      borderSide: BorderSide.none,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              _SmallIconAction(
+                key: const ValueKey('ptt_mic_button'),
+                icon: Icons.mic_rounded,
+                bg: isBusy ? FirstAidTokens.surfaceSubtle : FirstAidTokens.brandBlueSoft,
+                fg: isBusy ? FirstAidTokens.textMuted : FirstAidTokens.brandBlue,
+                tooltip: '음성 입력 (눌러서 녹음 시작)',
+                onTap: isBusy ? null : onMicTap,
+              ),
+              const SizedBox(width: 8),
+              _SmallIconAction(
+                key: const ValueKey('chat_send_button'),
+                icon: isBusy ? Icons.hourglass_top_rounded : Icons.send_rounded,
+                bg: isBusy ? FirstAidTokens.textMuted : FirstAidTokens.brandBlue,
+                fg: FirstAidTokens.textInverse,
+                tooltip: '전송',
+                onTap: isBusy ? null : onSubmit,
+              ),
+            ],
           ),
         ],
       ),

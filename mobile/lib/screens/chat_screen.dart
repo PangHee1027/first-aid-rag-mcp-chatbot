@@ -4,22 +4,25 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/models.dart';
 import '../services/api_client.dart';
+import '../services/photo_service.dart';
 import '../services/voice_service.dart';
 import '../theme/first_aid_tokens.dart';
 import '../widgets/common_widgets.dart';
 
-/// Tab 1: `01-A` 상담 시작(눈앞 관찰 1초 체크) + `01-B` AI 응급 상담(SSE + 0.02초 119 선표시 + 음성 STT/TTS).
+/// Tab 1: `01-A` 상담 시작(눈앞 관찰 1초 체크) + `01-B` AI 응급 상담(SSE + 0.02초 119 선표시 + 음성 STT/TTS + 사진 Visual Triage).
 class ChatScreen extends StatefulWidget {
   const ChatScreen({
     super.key,
     required this.apiClient,
     required this.onNavigateToFacilities,
     this.voiceController,
+    this.photoPickerController,
   });
 
   final FirstAidApiClient apiClient;
   final VoidCallback onNavigateToFacilities;
   final VoiceController? voiceController;
+  final PhotoPickerController? photoPickerController;
 
   @override
   State<ChatScreen> createState() => _ChatScreenState();
@@ -40,6 +43,8 @@ class _ChatScreenState extends State<ChatScreen> {
 
   late final VoiceController _voice;
   late final bool _ownsVoiceController;
+  late final PhotoPickerController _photoPicker;
+  PickedPhotoData? _pendingPhoto;
   bool _isRecording = false;
   bool _isTranscribing = false;
   int _recordingSeconds = 0;
@@ -54,6 +59,7 @@ class _ChatScreenState extends State<ChatScreen> {
     super.initState();
     _ownsVoiceController = widget.voiceController == null;
     _voice = widget.voiceController ?? DeviceVoiceController();
+    _photoPicker = widget.photoPickerController ?? DevicePhotoPickerController();
   }
 
   static const List<String> _ageOptions = ['모름', '성인', '소아 1세+', '영아 1세미만'];
@@ -247,6 +253,232 @@ class _ChatScreenState extends State<ChatScreen> {
     });
   }
 
+  Future<void> _handlePhotoButtonTap() async {
+    if (_isBusy || _isRecording || _isTranscribing) return;
+
+    final source = await showModalBottomSheet<PhotoPickSource>(
+      context: context,
+      backgroundColor: FirstAidTokens.surfaceCard,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetContext) {
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  '스냅샷 사진 첨부 (Visual Triage)',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: FirstAidTokens.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  '사진은 서버 디스크에 저장되지 않고 분석 즉시 폐기되며, 참고용 관찰 소견으로 공식 응급처치 문서를 검색합니다.',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    height: 1.4,
+                    color: FirstAidTokens.textMuted,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                ListTile(
+                  key: const ValueKey('pick_photo_camera'),
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                  leading: Container(
+                    padding: const EdgeInsets.all(9),
+                    decoration: BoxDecoration(
+                      color: FirstAidTokens.brandBlueSoft,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Icon(
+                      Icons.photo_camera_rounded,
+                      color: FirstAidTokens.brandBlue,
+                      size: 20,
+                    ),
+                  ),
+                  title: const Text(
+                    '카메라로 바로 촬영',
+                    style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: const Text(
+                    '화상·상처·부종·두드러기 등 부위를 밝게 촬영하세요',
+                    style: TextStyle(fontSize: 11.5),
+                  ),
+                  onTap: () => Navigator.of(sheetContext).pop(PhotoPickSource.camera),
+                ),
+                ListTile(
+                  key: const ValueKey('pick_photo_gallery'),
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                  leading: Container(
+                    padding: const EdgeInsets.all(9),
+                    decoration: BoxDecoration(
+                      color: FirstAidTokens.safeTealSoft,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Icon(
+                      Icons.photo_library_rounded,
+                      color: FirstAidTokens.safeTeal,
+                      size: 20,
+                    ),
+                  ),
+                  title: const Text(
+                    '갤러리에서 사진 선택',
+                    style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: const Text(
+                    '이미 촬영해 둔 사진을 선택해 분석합니다',
+                    style: TextStyle(fontSize: 11.5),
+                  ),
+                  onTap: () => Navigator.of(sheetContext).pop(PhotoPickSource.gallery),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+
+    if (source == null || !mounted) return;
+    try {
+      final picked = await _photoPicker.pickPhoto(source);
+      if (picked == null || !mounted) return;
+      setState(() => _pendingPhoto = picked);
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('사진을 불러오지 못했습니다. 카메라·사진 권한을 확인해 주세요.'),
+        ),
+      );
+    }
+  }
+
+  void _handleSubmitInput() {
+    if (_pendingPhoto != null) {
+      final photo = _pendingPhoto!;
+      final note = _inputController.text.trim();
+      unawaited(_sendPhotoQuery(photo, note: note));
+      return;
+    }
+    unawaited(_sendQuery(_inputController.text));
+  }
+
+  Future<void> _sendPhotoQuery(
+    PickedPhotoData photo, {
+    String note = '',
+  }) async {
+    if (_isBusy) return;
+
+    await _stopSpeaking();
+    _inputController.clear();
+    final displayText = note.isNotEmpty
+        ? note
+        : '첨부한 사진을 관찰하고 공식 응급처치 방법을 알려주세요.';
+
+    final turn = ChatTurn(
+      userQuestion: displayText,
+      imageBytes: photo.bytes,
+      statusLabel: '사진 관찰 소견 분석 중 (서버 미저장)...',
+      isStreaming: true,
+    );
+
+    final turnIndex = _turns.length;
+    setState(() {
+      _pendingPhoto = null;
+      _turns.add(turn);
+      _isBusy = true;
+    });
+    _scrollToBottom();
+
+    try {
+      final vision = await widget.apiClient.analyzeSnapshotPhoto(
+        imageBytes: photo.bytes,
+        filename: photo.filename,
+        note: note,
+      );
+      if (!mounted) return;
+      setState(() => turn.visionResult = vision);
+      _scrollToBottom();
+
+      // 응급처치와 무관한 일반 사진(풍경·음식·문서 등)은 즉시 도메인 외 안내
+      if (!vision.isMedicalRelevant) {
+        setState(() {
+          turn.streamingAnswer =
+              '### 응급처치 관련 사진이 확인되지 않았습니다\n'
+              '${vision.visualSummary}\n\n'
+              '화상, 출혈, 상처, 부종, 두드러기 등 응급처치가 필요한 부위의 사진을 다시 촬영하거나 '
+              '텍스트·음성으로 상황을 알려주세요.';
+          turn.isStreaming = false;
+          turn.statusLabel = null;
+          _isBusy = false;
+        });
+        _scrollToBottom();
+        return;
+      }
+
+      setState(() => turn.statusLabel = '관찰 소견으로 공식 25종 근거 검색 중...');
+      final mergedContext = Map<String, dynamic>.from(_observation.toPatientContext());
+      mergedContext['visual_observation'] = vision.visualSummary;
+      if (vision.observedSigns.isNotEmpty) {
+        mergedContext['observed_visual_signs'] = vision.observedSigns.join(', ');
+      }
+
+      final ragQuery = vision.ragQuery.trim().isNotEmpty
+          ? vision.ragQuery.trim()
+          : '${vision.visualSummary} $displayText';
+
+      final finalResp = await widget.apiClient.streamChat(
+        query: ragQuery,
+        sessionId: _sessionId,
+        patientContext: mergedContext,
+        onStatus: (label) {
+          if (!mounted) return;
+          setState(() => turn.statusLabel = label);
+        },
+        onTriage: (triage) {
+          if (!mounted) return;
+          setState(() => turn.triagePreview = triage);
+          _scrollToBottom();
+        },
+        onToken: (delta) {
+          if (!mounted) return;
+          setState(() => turn.streamingAnswer += delta);
+          _scrollToBottom();
+        },
+      );
+      if (!mounted) return;
+      setState(() {
+        turn.finalResponse = finalResp;
+        turn.streamingAnswer = finalResp.answer;
+        turn.isStreaming = false;
+        turn.statusLabel = null;
+        _isBusy = false;
+      });
+      _scrollToBottom();
+
+      if (_autoSpeak) {
+        unawaited(_speakTurn(turnIndex, turn));
+      }
+    } catch (e) {
+      if (!mounted) return;
+      final rawMsg = e.toString().replaceFirst('Exception: ', '');
+      setState(() {
+        turn.isStreaming = false;
+        turn.errorMessage =
+            '사진 분석 중 오류가 발생했습니다: $rawMsg\n실제 응급상황이면 즉시 119에 신고하세요.';
+        _isBusy = false;
+      });
+      _scrollToBottom();
+    }
+  }
+
   Future<void> _sendQuery(String rawText, {bool fromVoice = false}) async {
     final text = rawText.trim();
     if (text.isEmpty || _isBusy) return;
@@ -330,6 +562,7 @@ class _ChatScreenState extends State<ChatScreen> {
     final oldId = _sessionId;
     setState(() {
       _turns.clear();
+      _pendingPhoto = null;
       _selectedAge = '모름';
       _selectedSigns.clear();
       _conditionsController.clear();
@@ -426,15 +659,18 @@ class _ChatScreenState extends State<ChatScreen> {
         MultimodalInputBar(
           controller: _inputController,
           hintText: isPreChat
-              ? '건너뛰고 입력하거나 마이크를 눌러 말하세요...'
-              : '증상이나 후속 상황을 입력/말하세요...',
+              ? '사진·음성·텍스트로 바로 상황을 알려주세요...'
+              : '증상이나 후속 상황을 입력/촬영/말하세요...',
           isBusy: _isBusy,
           isRecording: _isRecording,
           isTranscribing: _isTranscribing,
           recordingSeconds: _recordingSeconds,
           onMicTap: _handleMicTap,
           onCancelRecording: _cancelVoiceRecording,
-          onSubmit: () => _sendQuery(_inputController.text),
+          onCameraTap: _handlePhotoButtonTap,
+          pendingPhotoBytes: _pendingPhoto?.bytes,
+          onRemovePendingPhoto: () => setState(() => _pendingPhoto = null),
+          onSubmit: _handleSubmitInput,
         ),
       ],
     );
@@ -823,14 +1059,31 @@ class _ChatScreenState extends State<ChatScreen> {
                 bottomRight: Radius.circular(4),
               ),
             ),
-            child: Text(
-              turn.userQuestion,
-              style: const TextStyle(
-                fontSize: 13,
-                height: 1.4,
-                fontWeight: FontWeight.w500,
-                color: FirstAidTokens.textInverse,
-              ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                if (turn.imageBytes != null && turn.imageBytes!.isNotEmpty) ...[
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                    child: Image.memory(
+                      turn.imageBytes!,
+                      width: 190,
+                      height: 140,
+                      fit: BoxFit.cover,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                ],
+                Text(
+                  turn.userQuestion,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    height: 1.4,
+                    fontWeight: FontWeight.w500,
+                    color: FirstAidTokens.textInverse,
+                  ),
+                ),
+              ],
             ),
           ),
         ),
@@ -915,6 +1168,12 @@ class _ChatScreenState extends State<ChatScreen> {
                     ],
                   ),
                 ),
+
+              // 스냅샷 사진 시각 관찰 소견 카드 (Visual Triage · 서버 미저장)
+              if (turn.visionResult != null) ...[
+                _buildVisionSummaryCard(turn.visionResult!),
+                const SizedBox(height: 10),
+              ],
 
               // 119 레드플래그 선표시 박스 (토큰 도착 전 20ms 내 즉시 노출!)
               if (show119Banner) ...[
@@ -1185,6 +1444,117 @@ class _ChatScreenState extends State<ChatScreen> {
         ],
         const SizedBox(height: 14),
       ],
+    );
+  }
+
+  Widget _buildVisionSummaryCard(VisionAnalysisResult vision) {
+    final bool isNonMedical = !vision.isMedicalRelevant;
+    final bool isLowConfidence = vision.confidence == 'low';
+    final Color bg = isNonMedical
+        ? FirstAidTokens.surfaceSubtle
+        : FirstAidTokens.brandBlueSoft;
+    final Color border = isNonMedical
+        ? FirstAidTokens.borderDefault
+        : FirstAidTokens.brandBlue.withValues(alpha: 0.35);
+    final Color accent = isNonMedical
+        ? FirstAidTokens.textSecondary
+        : FirstAidTokens.brandBlue;
+
+    return Container(
+      key: const ValueKey('vision_observation_card'),
+      width: double.infinity,
+      padding: const EdgeInsets.all(11),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.photo_camera_outlined, size: 15, color: accent),
+              const SizedBox(width: 5),
+              Expanded(
+                child: Text(
+                  isNonMedical
+                      ? '사진 관찰 결과 · 응급처치 대상 아님'
+                      : '사진 시각 관찰 (참고용 · 서버 미저장)',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: accent,
+                  ),
+                ),
+              ),
+              if (vision.elapsedMs != null)
+                Text(
+                  '${(vision.elapsedMs! / 1000).toStringAsFixed(1)}s',
+                  style: const TextStyle(
+                    fontSize: 10.5,
+                    color: FirstAidTokens.textMuted,
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 5),
+          Text(
+            vision.visualSummary,
+            style: const TextStyle(
+              fontSize: 12,
+              height: 1.45,
+              color: FirstAidTokens.textPrimary,
+            ),
+          ),
+          if (vision.observedSigns.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 5,
+              runSpacing: 5,
+              children: vision.observedSigns
+                  .map(
+                    (sign) => Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: FirstAidTokens.surfaceCard,
+                        borderRadius: BorderRadius.circular(FirstAidTokens.radiusPill),
+                        border: Border.all(color: border),
+                      ),
+                      child: Text(
+                        sign,
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w600,
+                          color: accent,
+                        ),
+                      ),
+                    ),
+                  )
+                  .toList(),
+            ),
+          ],
+          if (isLowConfidence && !isNonMedical) ...[
+            const SizedBox(height: 6),
+            const Text(
+              '※ 사진이 다소 흐리거나 어둡습니다. 밝은 곳에서 가까이 재촬영하거나 통증·원인을 함께 알려주세요.',
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: FirstAidTokens.urgentAmber,
+              ),
+            ),
+          ],
+          const SizedBox(height: 5),
+          Text(
+            vision.cautionNote,
+            style: const TextStyle(
+              fontSize: 10.5,
+              color: FirstAidTokens.textMuted,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

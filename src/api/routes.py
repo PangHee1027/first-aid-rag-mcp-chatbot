@@ -364,3 +364,26 @@ async def transcribe_voice_endpoint(
         )
     except VoiceTranscriptionError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+
+
+@router.post("/vision/analyze")
+async def analyze_vision_endpoint(
+    file: UploadFile = File(..., description="스냅샷 사진 파일 (jpg, png, webp, 최대 10MB)"),
+    note: str = Form(default="", description="사용자가 함께 적은 증상·상황 메모 (선택)"),
+) -> dict[str, Any]:
+    """환자·부위 스냅샷 사진을 디스크 저장 없이 인메모리로 시각적 트리아지(Visual Triage) 분석합니다."""
+    from src.services.vision_analyzer import (
+        VisionAnalysisError,
+        analyze_snapshot_image,
+    )
+
+    image_bytes = await file.read()
+    try:
+        return analyze_snapshot_image(
+            image_bytes,
+            filename=file.filename,
+            content_type=file.content_type,
+            user_note=note,
+        )
+    except VisionAnalysisError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc

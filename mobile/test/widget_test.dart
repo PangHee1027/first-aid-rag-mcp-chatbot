@@ -3,9 +3,30 @@ import 'dart:typed_data';
 import 'package:first_aid_mobile/main.dart';
 import 'package:first_aid_mobile/models/models.dart';
 import 'package:first_aid_mobile/services/api_client.dart';
+import 'package:first_aid_mobile/services/photo_service.dart';
 import 'package:first_aid_mobile/services/voice_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+
+// 1x1 최소 유효 PNG 바이트 (위젯 테스트 썸네일 렌더링용)
+final Uint8List _kTinyPngBytes = Uint8List.fromList([
+  0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D,
+  0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+  0x08, 0x02, 0x00, 0x00, 0x00, 0x90, 0x77, 0x53, 0xDE, 0x00, 0x00, 0x00,
+  0x0C, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0xF8, 0xCF, 0xC0, 0x00,
+  0x00, 0x03, 0x01, 0x01, 0x00, 0x18, 0xDD, 0x8D, 0xB0, 0x00, 0x00, 0x00,
+  0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+]);
+
+class _FakePhotoPickerController implements PhotoPickerController {
+  PhotoPickSource? lastSource;
+
+  @override
+  Future<PickedPhotoData?> pickPhoto(PhotoPickSource source) async {
+    lastSource = source;
+    return (bytes: _kTinyPngBytes, filename: 'burn_hand.png');
+  }
+}
 
 class _FakeVoiceController implements VoiceController {
   bool recording = false;
@@ -116,6 +137,26 @@ class _FakeFirstAidApiClient extends FirstAidApiClient {
     String language = 'ko',
   }) async {
     return '땅콩 먹고 목이 붓고 숨이 차요';
+  }
+
+  @override
+  Future<VisionAnalysisResult> analyzeSnapshotPhoto({
+    required Uint8List imageBytes,
+    String filename = 'snapshot.jpg',
+    String note = '',
+  }) async {
+    return const VisionAnalysisResult(
+      isMedicalRelevant: true,
+      visualSummary: '손등 부위에 피부 발적과 투명한 물집(수포)이 관찰됩니다.',
+      observedSigns: ['피부 발적', '수포(물집) 형성'],
+      suspectedCategory: 'burns',
+      severityHint: 'urgent',
+      confidence: 'high',
+      ragQuery: '뜨거운 물에 데여 손등에 물집이 생겼을 때 응급처치 방법을 알려주세요.',
+      cautionNote: '사진 관찰은 참고용이며 의학적 진단이 아닙니다.',
+      model: 'gpt-6-luna',
+      elapsedMs: 1420.0,
+    );
   }
 
   @override
@@ -288,5 +329,46 @@ void main() {
     await tester.pump();
     expect(fakeVoice.speaking, isFalse);
     expect(find.text('음성 듣기'), findsOneWidget);
+  });
+
+  testWidgets('Snapshot photo Visual Triage attaches preview, analyzes photo, and streams RAG guidance',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(420, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final fakeClient = _FakeFirstAidApiClient();
+    final fakeVoice = _FakeVoiceController();
+    final fakePhoto = _FakePhotoPickerController();
+    await tester.pumpWidget(
+      FirstAidApp(
+        apiClient: fakeClient,
+        voiceController: fakeVoice,
+        photoPickerController: fakePhoto,
+        showSplash: false,
+        enableMapTiles: false,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 1. 카메라 버튼 탭 -> 바텀시트에서 '카메라로 바로 촬영' 선택
+    await tester.tap(find.byKey(const ValueKey('photo_camera_button')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('pick_photo_camera')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('pick_photo_camera')));
+    await tester.pumpAndSettle();
+    expect(fakePhoto.lastSource, PhotoPickSource.camera);
+    expect(find.byKey(const ValueKey('pending_photo_preview')), findsOneWidget);
+
+    // 2. 전송 버튼 탭 -> Vision 관찰 소견 카드 + 공식 RAG 응답 표시 확인
+    await tester.tap(find.byKey(const ValueKey('chat_send_button')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('pending_photo_preview')), findsNothing);
+    expect(find.byKey(const ValueKey('vision_observation_card')), findsOneWidget);
+    expect(find.text('손등 부위에 피부 발적과 투명한 물집(수포)이 관찰됩니다.'), findsOneWidget);
+    expect(find.text('수포(물집) 형성'), findsOneWidget);
+    expect(find.text('지금 바로 119 전화 연결'), findsOneWidget);
   });
 }

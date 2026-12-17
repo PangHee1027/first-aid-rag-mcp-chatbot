@@ -6,6 +6,7 @@ import 'screens/facilities_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/splash_screen.dart';
 import 'services/api_client.dart';
+import 'services/photo_service.dart';
 import 'services/voice_service.dart';
 import 'theme/first_aid_tokens.dart';
 
@@ -23,12 +24,14 @@ class FirstAidApp extends StatelessWidget {
     super.key,
     this.apiClient,
     this.voiceController,
+    this.photoPickerController,
     this.showSplash = true,
     this.enableMapTiles = true,
   });
 
   final FirstAidApiClient? apiClient;
   final VoiceController? voiceController;
+  final PhotoPickerController? photoPickerController;
   final bool showSplash;
   final bool enableMapTiles;
 
@@ -38,6 +41,7 @@ class FirstAidApp extends StatelessWidget {
     Widget buildShell(BuildContext _) => FirstAidMainShell(
           apiClient: resolvedClient,
           voiceController: voiceController,
+          photoPickerController: photoPickerController,
           enableMapTiles: enableMapTiles,
         );
 
@@ -58,11 +62,13 @@ class FirstAidMainShell extends StatefulWidget {
     super.key,
     required this.apiClient,
     this.voiceController,
+    this.photoPickerController,
     this.enableMapTiles = true,
   });
 
   final FirstAidApiClient apiClient;
   final VoiceController? voiceController;
+  final PhotoPickerController? photoPickerController;
   final bool enableMapTiles;
 
   @override
@@ -89,6 +95,7 @@ class _FirstAidMainShellState extends State<FirstAidMainShell> {
             ChatScreen(
               apiClient: widget.apiClient,
               voiceController: widget.voiceController,
+              photoPickerController: widget.photoPickerController,
               onNavigateToFacilities: () => _selectTab(2),
             ),
             HomeScreen(

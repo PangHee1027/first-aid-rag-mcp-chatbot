@@ -435,3 +435,25 @@
 - **검증 결과:**
   - `pytest tests -q`: **109 / 109 PASS (100%, 4.75s)** (`tests/test_figurative_ood.py` 26건 신규 추가).
   - 라이브 `gpt-6-luna` + ChromaDB 20문항 실측(`scripts/run_figurative_ood_eval.py`): **20 / 20 PASS (100.0%)** — 1단계 규칙 OOD 4/4, 사전 미등록 창의적 비유 11/11(`ood_block`), 일상·감정 배경 실제 응급 5/5(오차단 0건, 119 판정 100%).
+
+---
+
+### ADR-26. Phase C-2 멀티모달 2단계 — 스냅샷 사진 Visual Triage(인메모리 Zero-Retention) 및 공식 RAG 통합 구현
+- **고민:**
+  - 화상 물집·열상·두드러기·벌 쏘임 부종처럼 말로 설명하기 어려운 외상·피부 증상은 실시간 스트리밍 영상 대신 **단일 스냅샷 사진(카메라/갤러리)**으로 비용을 절감하면서도 정확한 관찰 단서를 얻어야 함(`ADR-15` 전략).
+  - 다만 Vision 모델이 단독으로 임의 처치를 지어내거나(환각), 의학적 확진을 내리거나, 일반 풍경/사물 사진에 응급처치를 답변하거나, 환자 사진이 서버 디스크에 남는 프라이버시 위험을 원천 차단해야 함.
+- **설계 결정 (`src/services/vision_analyzer.py`, `src/api/routes.py`, `mobile/lib/services/photo_service.dart`, `mobile/lib/widgets/common_widgets.dart`, `mobile/lib/screens/chat_screen.dart`):**
+  1. **Zero-Retention 인메모리 사진 분석 (`POST /api/v1/vision/analyze`):**
+     - 업로드 이미지(최대 10MB, JPEG/PNG/WEBP 매직바이트·MIME 검증)를 서버 디스크에 절대 저장하지 않고 base64 인메모리 Data URI로만 전달(`stored_on_disk: false`, `detail: "low"` 비용 최적화).
+     - `gpt-6-luna` (`reasoning_effort="none"`) 1차 호출 및 `gpt-4o-mini` 자동 폴백 지원.
+  2. **확진 금지 + 비의료 사진 OOD 선차단 + 공식 RAG 25종 결합:**
+     - Vision 모델은 직접 처치를 생성하지 않고 **구조화 JSON 관찰 소견**(`is_medical_relevant`, `visual_summary`, `observed_signs`, `suspected_category`, `severity_hint`, `confidence`, `rag_query`, `caution_note`)만 추출.
+     - 응급처치와 무관한 일반 사진(`is_medical_relevant: false`)은 RAG 호출 없이 즉시 도메인 외 안내로 차단.
+     - 유효한 응급 사진은 `rag_query`와 `visual_observation` 컨텍스트를 기존 `POST /api/v1/chat/stream` 파이프라인에 결합해 **질병관리청 25종 공식 근거 + 119 레드플래그 배너 + 절대 금기사항 + 출처 + 온디바이스 한국어 TTS**를 통합 제공.
+  3. **Flutter 카메라·갤러리 선택 및 전송 전 썸네일 미리보기 (`image_picker`):**
+     - `1280×1280 · quality 80`으로 기기에서 경량 압축 후 전송, 입력창 상단 미리보기 바에서 메모를 덧붙이거나 사진만 즉시 전송 가능.
+- **검증 결과:**
+  - `pytest tests -q`: **113 / 113 PASS (100%)** (신규 `tests/test_vision_triage.py` 4건 포함).
+  - 라이브 `gpt-6-luna` Vision 스모크 테스트: `app_logo.png`를 **2.78s** 만에 정확히 인식하고 `is_medical_relevant=False (non_medical)` 차단 확인.
+  - `flutter analyze`: **0 issues** · `flutter test`: **4 / 4 PASS** (스플래시, 지도 마커, Push-to-Talk 음성 STT/TTS, 스냅샷 사진 Visual Triage→RAG 스트리밍 테스트).
+  - Android Release APK 무선 설치(`am start`, 세로 고정 유지) 및 Flutter Web 릴리즈 빌드 완료.

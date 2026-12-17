@@ -247,6 +247,44 @@ class FirstAidApiClient {
     return text;
   }
 
+  /// `POST /api/v1/vision/analyze` — 스냅샷 사진을 디스크 저장 없이 인메모리 Visual Triage 분석.
+  Future<VisionAnalysisResult> analyzeSnapshotPhoto({
+    required Uint8List imageBytes,
+    String filename = 'snapshot.jpg',
+    String note = '',
+  }) async {
+    final uri = Uri.parse('$baseUrl/api/v1/vision/analyze');
+    final request = http.MultipartRequest('POST', uri)
+      ..fields['note'] = note.trim()
+      ..files.add(
+        http.MultipartFile.fromBytes(
+          'file',
+          imageBytes,
+          filename: filename,
+        ),
+      );
+
+    final streamed = await _client.send(request).timeout(const Duration(seconds: 45));
+    final resp = await http.Response.fromStream(streamed);
+    final bodyStr = utf8.decode(resp.bodyBytes);
+
+    if (resp.statusCode < 200 || resp.statusCode >= 300) {
+      String detail = '사진 분석 실패 (HTTP ${resp.statusCode})';
+      try {
+        final decoded = jsonDecode(bodyStr);
+        if (decoded is Map<String, dynamic> && decoded['detail'] != null) {
+          detail = decoded['detail'].toString();
+        }
+      } catch (_) {
+        // 기본 메시지 유지
+      }
+      throw Exception(detail);
+    }
+
+    final decoded = jsonDecode(bodyStr) as Map<String, dynamic>;
+    return VisionAnalysisResult.fromJson(decoded);
+  }
+
   /// `DELETE /api/v1/sessions/{sessionId}` — 멀티턴 세션 초기화.
   Future<void> resetSession(String sessionId) async {
     try {
