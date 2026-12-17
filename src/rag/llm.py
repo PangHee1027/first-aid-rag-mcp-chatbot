@@ -51,6 +51,13 @@ class OpenAIChatClient:
                 user_message=".env 파일에 실제 OPENAI_API_KEY를 입력한 뒤 다시 시도해 주세요.",
             )
 
+        import httpx
+
+        http_client = httpx.Client(
+            timeout=httpx.Timeout(self.timeout_sec, connect=5.0),
+            limits=httpx.Limits(keepalive_expiry=15.0, max_keepalive_connections=10),
+        )
+
         try:
             from langchain_openai import ChatOpenAI
 
@@ -59,6 +66,8 @@ class OpenAIChatClient:
                 "model": self.model_name,
                 "temperature": self.temperature,
                 "timeout": self.timeout_sec,
+                "max_retries": 2,
+                "http_client": http_client,
             }
             if self.reasoning_effort is not None:
                 kwargs["reasoning_effort"] = self.reasoning_effort
@@ -75,6 +84,8 @@ class OpenAIChatClient:
             self._client = OpenAI(
                 api_key=self.api_key,
                 timeout=self.timeout_sec,
+                max_retries=2,
+                http_client=http_client,
             )
             self._backend = "openai_sdk"
             return

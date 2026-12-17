@@ -92,7 +92,19 @@ class EmbeddingModel:
             if not api_key:
                 raise RuntimeError("OPENAI_API_KEY가 설정되지 않았습니다.")
             print(f"Using OpenAI embedding API: {self.config.model_name}", file=sys.stderr)
-            return OpenAI(api_key=api_key, timeout=60.0)
+            import httpx
+
+            # 유휴 keep-alive 소켓이 NAT/네트워크에서 끊길 때 60초 블로킹되는 현상 방지
+            http_client = httpx.Client(
+                timeout=httpx.Timeout(10.0, connect=5.0),
+                limits=httpx.Limits(keepalive_expiry=15.0, max_keepalive_connections=10),
+            )
+            return OpenAI(
+                api_key=api_key,
+                timeout=10.0,
+                max_retries=2,
+                http_client=http_client,
+            )
 
         try:
             from sentence_transformers import SentenceTransformer

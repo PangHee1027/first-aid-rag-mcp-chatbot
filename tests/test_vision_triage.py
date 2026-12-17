@@ -306,3 +306,49 @@ def test_respiratory_worsening_after_allergy_merges_context_without_cpr_false_ba
     assert not any("가슴압박(성인 약 5cm" in rf for rf in resp.red_flags)
 
 
+def test_choking_followup_permission_question_inherits_critical_119_context() -> None:
+    """기도폐쇄 진행 중 '입안이 안 보이는데 손가락 넣어서 꺼내도 되나요?' 후속 질문이 followup_merge로 119 위급 맥락을 유지해야 한다."""
+    from src.rag.graph import _resolve_multiturn_query
+    from src.services.protocol_lookup import assess_triage
+
+    history = [
+        {"role": "user", "content": "성인이고 말을 못 하면서 목을 움켜쥐고 있어요"},
+        {
+            "role": "assistant",
+            "content": "심각한 기도폐쇄입니다. 즉시 119 신고를 요청하고 등 두드리기 5회와 복부 밀어내기 5회를 반복하세요.",
+            "route_taken": "rag",
+        },
+    ]
+    merged, mode, escalated = _resolve_multiturn_query(
+        "입안이 안 보이는데 손가락 넣어서 꺼내도 되나요?",
+        chat_history=history,
+        patient_context={},
+    )
+    assert mode == "followup_merge"
+    assert escalated is False
+    triage = assess_triage(merged)
+    assert triage.call_119 is True
+    assert triage.emergency_level == "critical_119"
+    assert "choking" in triage.detected_situations or bool(triage.red_flags)
+
+
+def test_bites_protocol_separates_mild_sting_from_snakebite_and_anaphylaxis() -> None:
+    """경미한 국소 벌 쏘임은 과잉 119 배너 없이 urgent(call_119=False), 독사 물림·전신 알레르기 동반은 call_119=True여야 한다."""
+    from src.services.protocol_lookup import assess_triage
+
+    mild = assess_triage("벌에 가볍게 쏘여서 손등이 조금 부었는데 얼음찜질 해도 되나요?")
+    assert mild.call_119 is False
+    assert mild.emergency_level == "urgent"
+    assert "bites_stings" in mild.detected_situations
+
+    snake = assess_triage("등산하다가 독사에 물렸는데 어떻게 해야 하나요?")
+    assert snake.call_119 is True
+    assert snake.emergency_level == "critical_119"
+
+    severe_bee = assess_triage("벌에 쏘였는데 목이 붓고 숨이 차요")
+    assert severe_bee.call_119 is True
+    assert severe_bee.emergency_level == "critical_119"
+
+
+
+

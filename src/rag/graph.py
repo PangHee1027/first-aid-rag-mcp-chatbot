@@ -149,6 +149,11 @@ _FOLLOWUP_CONTINUATION_CUES = (
     "안 되는",
     "해도 되",
     "해도 돼",
+    "도 되",
+    "도 돼",
+    "되나요",
+    "될까요",
+    "면 안",
     "먹여도",
     "마셔도",
     "발라도",
@@ -743,8 +748,22 @@ def refuse_answer_node(
 
 
 def _build_extra_prompt_context(state: GraphState) -> str:
-    """정형 프로토콜·레드플래그·세션 환자 컨텍스트·직전 대화 요약을 프롬프트 보조 블록으로 조립합니다."""
+    """트리아지 판정·정형 프로토콜·레드플래그·세션 환자 컨텍스트·직전 대화 요약을 프롬프트 보조 블록으로 조립합니다."""
     blocks: list[str] = []
+
+    if state.call_119:
+        blocks.append(
+            f"[현재 트리아지 판정]\n"
+            f"emergency_level={state.emergency_level} | call_119=true — "
+            "즉시 119 신고가 필요한 위급 상황입니다. 최우선으로 119 신고를 안내한 뒤 현장 응급처치를 제시하세요."
+        )
+    else:
+        blocks.append(
+            f"[현재 트리아지 판정]\n"
+            f"emergency_level={state.emergency_level} | call_119=false — "
+            "현재 보고된 증상만으로 단정적인 '지금 즉시 119에 신고하세요' 지시를 피하고, "
+            "현장 초기 처치와 병원 진료 권고 및 '만약 ~가 동반된다면' 형태의 조건부 119 기준만 구분해 안내하세요."
+        )
 
     if state.patient_context:
         # 이미 이전 대화가 있는 상태에서 완전히 다른 새 응급 주제(standalone)로 전환된 경우,

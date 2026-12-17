@@ -532,3 +532,35 @@
   - `pytest tests -q`: **118 / 118 PASS (100%)** (`tests/test_admin_api.py` 3건 추가).
   - `cd admin_app && flutter analyze && flutter test`: **0 issues · All tests passed** (4개 화면 전환 및 실시간 Triage 디버거 위젯 테스트 통과).
   - Flutter Web 릴리즈 빌드 완료 및 전용 포트(`http://127.0.0.1:8081`) 독립 서빙 확인.
+
+---
+
+### ADR-31. 5턴 멀티턴 시나리오 실기기 검증 트러블슈팅 — 후속 패턴 일반화 · 화상 119 톤 정렬 · 임베딩 60초 소켓 지연 해소
+- **고민 (실기기 5턴 멀티턴 시나리오 `flutter_1797491751566` + 관리자 트레이스/서버 로그 대조 발견):**
+  1. **3턴 후속 금기 질문 분류 누락:** 기도폐쇄 진행 중 `"입안이 안 보이는데 손가락 넣어서 꺼내도 되나요?"`가 `"해도 되"`만 보던 `_FOLLOWUP_CONTINUATION_CUES`를 피해 `mt=standalone`으로 떨어지며 `일반 응급 안내(level=standard)`로 분류됨.
+  2. **5턴 화상 배지-본문 톤 불일치:** 새 주제 전환(`mt=standalone`)으로 이전 맥락 오염은 `0%`였으나, `PROTO-BURNS`의 `call_119_criteria`가 특수 부위(손)와 광범위·흡입 화상을 한 문장에 묶어 두어 상단 배지(`신속 응급처치 필요`)와 본문(`즉시 119에 신고하세요`)이 엇갈림.
+  3. **5턴 65.6초 지연 (유휴 keep-alive 소켓 타임아웃):** 서버 로그 분석 결과, 실제 처리 시간은 5.6초였으나 `EmbeddingModel`의 `OpenAI(timeout=60.0)`가 유휴 TCP 소켓 단절을 60초간 대기한 뒤 재시도(`Retrying request in 0.46s`)하면서 60초 지연이 발생함.
+- **설계 결정 (`src/rag/graph.py`, `data/raw/internal/emergency_protocols.json`, `src/embedding/embedding_model.py`, `src/rag/llm.py`):**
+  1. `_FOLLOWUP_CONTINUATION_CUES`에 한국어 일반 허용·금기 후속 어미(`"도 되"`, `"도 돼"`, `"되나요"`, `"될까요"`, `"면 안"`)를 추가해 기도폐쇄 진행 중 후속 금기 질문이 `followup_merge` + `critical_119`를 유지하도록 개선.
+  2. `PROTO-BURNS`의 기준을 **즉시 119 신고(광범위·전기·화학·흡입 화상)**와 **병원·응급실 진료 권고(손·발·관절·물집)**로 명확히 분리해 배지와 본문 톤을 일치시킴.
+  3. OpenAI 임베딩·LLM 클라이언트에 `httpx.Limits(keepalive_expiry=15.0)`와 빠른 타임아웃(`embedding: connect 5s / read 10s`, `llm: connect 5s / read 30s`)을 적용해 유휴 소켓 60초 블로킹을 원천 차단.
+- **검증 결과:**
+  - `pytest tests -q`: **119 / 119 PASS (100%)** (`test_choking_followup_permission_question_inherits_critical_119_context` 추가).
+  - FastAPI 서버 재시작 반영 완료.
+
+---
+
+### ADR-32. 25종 프로토콜·프롬프트 배지-본문 톤 정합성 전수 감사 및 어색한 표현 교정
+- **고민:**
+  - 5턴 화상 질의에서 세션 오염은 `0%`였음에도, `call_119=false`(`신속 응급처치 필요` 노란 배지) 상태에서 본문 첫 줄에 *"즉시 119에 신고하세요. 호흡곤란이나 의식 저하가 있으면..."*처럼 배지와 어긋나는 단정적 표현이 출력되어 사용자가 맥락 섞임으로 오해하는 문제가 발견됨.
+  - 25종 정형 프로토콜과 프롬프트 템플릿 전체를 전수 감사한 결과 다음 3가지 구조적 개선점을 도출함:
+    1. LLM 생성 프롬프트에 현재 UI 배지 상태(`call_119`, `emergency_level`)가 전달되지 않아 비-119 질문에도 과잉 119 단정 문구가 생성됨.
+    2. `PROTO-BITES`가 `call_119: true`로 설정되어 경미한 국소 벌 쏘임/가벼운 동물 교상까지 과잉 119 레드 배너가 발동함(독사 물림은 `RF-09`, 벌 쏘임 아나필락시스는 `RF-06`이 이미 100% 담당).
+    3. `USER_GROUNDED_QA_TEMPLATE`이 `- **섹션명**` 불릿 형식을 사용해 응답마다 `###` 헤딩과 `- **...**` 불릿이 뒤섞여 렌더링됨.
+- **설계 결정 (`src/rag/prompts.py`, `src/rag/graph.py`, `data/raw/internal/emergency_protocols.json`):**
+  1. **`[현재 트리아지 판정]` 프롬프트 주입 + 규칙 9·10 신설:** `call_119=false`일 때는 단정적 119 신고 지시를 금지하고 현장 처치·병원 진료 권고·조건부(`만약 ~가 동반된다면`) 119 기준을 구분하며, 미보고 증상을 현재 발생 사실처럼 서술하지 못하도록 강제.
+  2. **마크다운 헤딩 통일:** `USER_GROUNDED_QA_TEMPLATE`을 `### 즉시 확인 / 119·병원 진료 기준`, `### 단계별 응급처치 방법`, `### 주의 및 금기사항`, `### 참고 출처`로 일관화.
+  3. **`PROTO-BITES` 정밀 분리:** `call_119: false`(`urgent`)로 조정하고 `co_triggers: [["벌", "쏘"], ["뱀", "물"], ["개", "물"]]` 추가(독사·아나필락시스 동반 시 `RF-09`/`RF-06`으로 즉시 `critical_119` 유지).
+- **검증 결과:**
+  - `pytest tests -q`: **120 / 120 PASS (100%)** (`test_bites_protocol_separates_mild_sting_from_snakebite_and_anaphylaxis` 추가).
+  - 라이브 FastAPI 톤 검증: 기도폐쇄 후속(`critical_119` · `followup_merge`), 손 화상(`urgent` · `call_119=false`), 경미한 벌 쏘임(`urgent` · `call_119=false`) 모두 배지-본문 톤 100% 일치 확인.
