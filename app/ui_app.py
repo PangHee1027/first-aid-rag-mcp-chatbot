@@ -340,31 +340,65 @@ def _render_home_tab(protocols_data: dict[str, Any], *, api_base_url: str = "htt
                 st.warning("**절대 금기 및 주의사항**\n" + "\n".join(f"- {c}" for c in contras))
 
     st.divider()
-    st.subheader("🏥 지역별 권역응급의료센터 · AED 조회 (MCP 도구 연동)")
+    st.subheader("🏥 주변 응급실 · AED 위치 조회 (GPS 최단거리 / MCP 도구 연동)")
     st.caption(
-        "MCP Tool(`find_emergency_rooms`, `find_nearby_aed`) 및 FastAPI `/api/v1/facilities/*`로 "
-        "시·도별 권역응급의료센터와 AED 위치(공공데이터포털 API 키 설정 시 실시간)를 조회합니다."
+        "MCP Tool(`find_emergency_rooms`, `find_nearby_aed`) 및 FastAPI `/api/v1/facilities/nearby`로 "
+        "GPS 좌표(최단 거리순) 또는 시·도별 권역응급의료센터와 AED 위치를 조회합니다."
     )
-    fac_col1, fac_col2, fac_col3 = st.columns([2, 2, 1])
-    sido_options = [
-        "서울특별시", "경기도", "인천광역시", "부산광역시", "대구광역시",
-        "광주광역시", "대전광역시", "울산광역시", "세종특별자치시",
-        "강원특별자치도", "충청북도", "충청남도", "전북특별자치도",
-        "전라남도", "경상북도", "경상남도", "제주특별자치도",
-    ]
-    sel_sido = fac_col1.selectbox("시·도 선택", options=sido_options, index=0, key="fac_sido")
-    sel_sigungu = fac_col2.text_input("시·군·구 (선택)", placeholder="예: 강남구, 수원시", key="fac_sigungu")
-    lookup_clicked = fac_col3.button("조회", use_container_width=True, key="fac_lookup_btn")
+    query_mode = st.radio(
+        "조회 방식",
+        options=["📍 GPS 현위치 (최단 거리순)", "🗺️ 행정구역 (시·도 / 시·군·구)"],
+        horizontal=True,
+        key="fac_query_mode",
+    )
+
+    gps_presets: dict[str, tuple[float, float]] = {
+        "강남역 (서울 강남구)": (37.4979, 127.0276),
+        "서울역 (서울 중구)": (37.5547, 126.9707),
+        "수원역 (경기 수원시)": (37.2659, 127.0001),
+        "부산역 (부산 동구)": (35.1152, 129.0422),
+        "제주국제공항 (제주 제주시)": (33.5104, 126.4914),
+    }
+
+    sel_sido: str | None = None
+    sel_sigungu: str | None = None
+    sel_lat: float | None = None
+    sel_lon: float | None = None
+
+    if query_mode.startswith("📍"):
+        g_col1, g_col2, g_col3, g_col4 = st.columns([2, 1.2, 1.2, 0.9])
+        preset_name = g_col1.selectbox("위치 프리셋", options=list(gps_presets.keys()), index=0, key="fac_gps_preset")
+        def_lat, def_lon = gps_presets[preset_name]
+        sel_lat = g_col2.number_input("위도 (lat)", value=def_lat, format="%.4f", key=f"fac_lat_{preset_name}")
+        sel_lon = g_col3.number_input("경도 (lon)", value=def_lon, format="%.4f", key=f"fac_lon_{preset_name}")
+        lookup_clicked = g_col4.button("거리순 조회", use_container_width=True, key="fac_lookup_btn_gps")
+    else:
+        fac_col1, fac_col2, fac_col3 = st.columns([2, 2, 1])
+        sido_options = [
+            "서울특별시", "경기도", "인천광역시", "부산광역시", "대구광역시",
+            "광주광역시", "대전광역시", "울산광역시", "세종특별자치시",
+            "강원특별자치도", "충청북도", "충청남도", "전북특별자치도",
+            "전라남도", "경상북도", "경상남도", "제주특별자치도",
+        ]
+        sel_sido = fac_col1.selectbox("시·도 선택", options=sido_options, index=0, key="fac_sido")
+        sel_sigungu = fac_col2.text_input("시·군·구 (선택)", placeholder="예: 강남구, 수원시", key="fac_sigungu")
+        lookup_clicked = fac_col3.button("지역 조회", use_container_width=True, key="fac_lookup_btn_region")
 
     if lookup_clicked:
         try:
-            er_data = fetch_emergency_facilities_api(
-                "er", sido=sel_sido, sigungu=sel_sigungu, limit=5, api_base_url=api_base_url
+            combined = fetch_emergency_facilities_api(
+                "nearby",
+                sido=sel_sido,
+                sigungu=sel_sigungu,
+                lat=sel_lat,
+                lon=sel_lon,
+                limit=5,
+                api_base_url=api_base_url,
             )
-            aed_data = fetch_emergency_facilities_api(
-                "aed", sido=sel_sido, sigungu=sel_sigungu, limit=5, api_base_url=api_base_url
-            )
-            st.session_state["fac_lookup_result"] = {"er": er_data, "aed": aed_data}
+            st.session_state["fac_lookup_result"] = {
+                "er": combined["emergency_rooms"],
+                "aed": combined["aeds"],
+            }
         except Exception as exc:  # noqa: BLE001
             st.error(f"응급의료기관/AED 조회 실패: {exc}")
 
@@ -375,24 +409,37 @@ def _render_home_tab(protocols_data: dict[str, Any], *, api_base_url: str = "htt
         aed_data = fac_res["aed"]
         with res_c1:
             with st.container(border=True):
-                st.markdown(f"**응급의료기관 ({er_data.get('sido')})** · `{er_data.get('mode')}`")
+                st.markdown(f"**응급의료기관 ({er_data.get('sido') or '현위치'})** · `{er_data.get('mode')}`")
                 for f in er_data.get("facilities") or []:
+                    dist_txt = f" · **{f.get('distance_km')} km**" if f.get("distance_km") is not None else ""
                     bed_txt = (
                         f" | 가용병상: `{f.get('available_er_beds')}`"
                         if f.get("available_er_beds") is not None
                         else ""
                     )
-                    st.markdown(f"- **{f.get('name')}** ({f.get('tel', '-')}){bed_txt}")
-                    if f.get("address"):
-                        st.caption(f.get("address"))
+                    st.markdown(f"- **{f.get('name')}** ({f.get('tel', '-')}){dist_txt}{bed_txt}")
+                    map_links = []
+                    if f.get("kakao_map_url"):
+                        map_links.append(f"[카카오맵]({f['kakao_map_url']})")
+                    if f.get("naver_map_url"):
+                        map_links.append(f"[네이버지도]({f['naver_map_url']})")
+                    link_str = f" · {' | '.join(map_links)}" if map_links else ""
+                    st.caption(f"{f.get('address', '')}{link_str}")
                 st.caption(er_data.get("notice", ""))
         with res_c2:
             with st.container(border=True):
-                st.markdown(f"**AED 위치 안내 ({aed_data.get('sido')})** · `{aed_data.get('mode')}`")
+                st.markdown(f"**AED 위치 안내 ({aed_data.get('sido') or '현위치'})** · `{aed_data.get('mode')}`")
                 if aed_data.get("aeds"):
                     for a in aed_data["aeds"]:
-                        st.markdown(f"- **{a.get('org')}** — {a.get('place')}")
-                        st.caption(f"{a.get('address')} ({a.get('tel', '-')})")
+                        dist_txt = f" · **{a.get('distance_km')} km**" if a.get("distance_km") is not None else ""
+                        st.markdown(f"- **{a.get('org')}** — {a.get('place')}{dist_txt}")
+                        map_links = []
+                        if a.get("kakao_map_url"):
+                            map_links.append(f"[카카오맵]({a['kakao_map_url']})")
+                        if a.get("naver_map_url"):
+                            map_links.append(f"[네이버지도]({a['naver_map_url']})")
+                        link_str = f" · {' | '.join(map_links)}" if map_links else ""
+                        st.caption(f"{a.get('address', '')} ({a.get('tel', '-')}){link_str}")
                 else:
                     for item in aed_data.get("common_aed_locations") or []:
                         st.markdown(f"- **{item.get('place_type')}**: {item.get('location_hint')}")

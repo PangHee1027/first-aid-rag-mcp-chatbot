@@ -81,22 +81,26 @@ def get_emergency_protocol(query_or_situation: str) -> dict[str, Any]:
 
 @mcp.tool()
 def find_emergency_rooms(
-    sido: str = "서울특별시",
+    sido: str | None = None,
     sigungu: str | None = None,
+    lat: float | None = None,
+    lon: float | None = None,
     limit: int = 5,
 ) -> dict[str, Any]:
-    """시·도/시·군·구 기준 권역응급의료센터 및 실시간 응급실 가용 병상(공공데이터포털 API 키 설정 시)을 조회합니다."""
-    return find_emergency_rooms_tool(sido=sido, sigungu=sigungu, limit=limit)
+    """GPS 좌표(lat/lon 최단 거리순) 또는 시·도/시·군·구 기준으로 응급의료기관 및 실시간 가용 병상을 조회합니다."""
+    return find_emergency_rooms_tool(sido=sido, sigungu=sigungu, lat=lat, lon=lon, limit=limit)
 
 
 @mcp.tool()
 def find_nearby_aed(
-    sido: str = "서울특별시",
+    sido: str | None = None,
     sigungu: str | None = None,
+    lat: float | None = None,
+    lon: float | None = None,
     limit: int = 5,
 ) -> dict[str, Any]:
-    """시·도/시·군·구 기준 자동심장충격기(AED) 위치(공공데이터포털 API 키 설정 시 실시간) 및 의무 설치 장소를 조회합니다."""
-    return find_nearby_aed_tool(sido=sido, sigungu=sigungu, limit=limit)
+    """GPS 좌표(lat/lon 최단 거리순) 또는 시·도/시·군·구 기준으로 자동심장충격기(AED) 위치를 조회합니다."""
+    return find_nearby_aed_tool(sido=sido, sigungu=sigungu, lat=lat, lon=lon, limit=limit)
 
 
 @mcp.resource("status://mcp-server")

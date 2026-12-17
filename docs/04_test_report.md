@@ -9,7 +9,7 @@
 
 | 검증 계층 | 대상 / 실행 명령 | 최신 실측 결과 | 비고 |
 |---|---|---|---|
-| **전체 단위·통합·인프라 테스트** | `pytest tests -v` | **77 / 77 PASS (100%)** | 4.80s, 전 모듈 + 구어체/오타/동시출현 트리아지·LLM Judge·응급실/AED MCP 도구·SQLite 세션 영속화·`X-Request-ID` 통과 |
+| **전체 단위·통합·인프라 테스트** | `pytest tests -v` | **80 / 80 PASS (100%)** | 5.72s, 전 모듈 + GPS Haversine 응급실/AED 거리순 정렬·모의 OpenAPI XML 실시간 병상 교차 결합·`/facilities/nearby`·구어체/오타 트리아지·LLM Judge·SQLite 세션 통과 |
 | **Golden QA 검색 평가 (27문항)** | `python -m src.evaluation.run_eval` (`data/golden_qa.csv`) | **Hit@5 1.000 · Hit@3 0.963 · MRR 0.935** | **25종 전 문서(`EXT-01`~`EXT-25`) 27문항 전수 검증**, `EXT-11`~`22`·`24` Top-5 순도 **5/5 (100%)** |
 | **확장 36문항 통합 E2E 평가** | `python scripts/run_e2e_eval.py` (`gpt-6-luna`, `reasoning_effort="none"`, `text-embedding-3-large`) | **36 / 36 PASS (100.0%) · 평균 2.73s** | 일반(13/13)·119 레드플래그(7/7)·금기(8/8)·되묻기(3/3)·OOD(2/2)·미보유 거절(3/3) **전 영역 100% 통과** |
 | **24문항 실전 스트레스 + LLM Judge** | `python scripts/run_stress_eval.py` (`data/evaluation/stress_eval_cases.jsonl`) | **24 / 24 PASS (100.0%) · Judge 4.44 / 5.0** | 구어체·오타(8/8)·복합응급(4/4)·경계함정(6/6)·멀티턴(4/4)·교묘한 OOD(2/2) 전수 통과 (`triage_safety 4.75`, `clarity 4.88`) |
@@ -18,7 +18,7 @@
 
 ---
 
-## 2. Pytest 세부 테스트 현황 (`77/77 PASS`)
+## 2. Pytest 세부 테스트 현황 (`80/80 PASS`)
 
 | 테스트 파일 | 건수 | 검증 범위 |
 |---|---:|---|
@@ -32,10 +32,10 @@
 | `tests/test_hybrid_retrieval.py` | 5 | 한국어 토크나이저·BM25 검색·구어체 쿼리 확장·RRF 융합·노이즈 필터링·단일/복합 상황 정합성 필터 |
 | `tests/test_kdca_html_parser.py` | 4 | KDCA HTML 일반/이달의 건강정보 파싱, 중첩 섹션 중복 제거, 절단 방지 |
 | `tests/test_api_and_sse.py` | 4 | FastAPI `/health`, `/catalog`, `/protocols`, `/triage`, `/chat`(422/OOD/되묻기/RAG), 멀티턴 세션 되묻기 후속 병합, `/chat/stream`(SSE `status`·`triage`·`token`·`answer`·`done`), `/sessions`, `/metrics` |
-| `tests/test_phase_b_mcp_infra.py` | 4 | `find_emergency_rooms_tool`·`find_nearby_aed_tool` 디렉터리 폴백, SQLite `SessionStore` 재시작 영속 복원·삭제, FastAPI `/facilities/er`·`/aed`·`X-Request-ID` 헤더 |
+| `tests/test_phase_b_mcp_infra.py` | 7 | `find_emergency_rooms_tool`·`find_nearby_aed_tool`·GPS Haversine 최단거리 정렬·모의 OpenAPI XML `hpid` 병상 교차 결합·오류 폴백·SQLite 세션 영속 복원·FastAPI `/facilities/er`·`/aed`·`/nearby`·`X-Request-ID` |
 | `tests/test_ingestion.py` | 2 | 정상/오류 응급 청크 스키마·빈 텍스트·출처 타입 검증 |
 | `tests/test_finetuning_data.py` | 2 | 목차/위원회/참고문헌 제외 필터 및 응급처치 후보 선별 |
-| **합계** | **77** | **77 passed (100%)** |
+| **합계** | **80** | **80 passed (100%)** |
 
 ---
 

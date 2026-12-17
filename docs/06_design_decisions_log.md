@@ -341,12 +341,45 @@
 
 ---
 
-### ADR-20. Flutter 모바일 UI 설계 — 별도 환자 정보 탭 폐기 및 '상담 시작 눈앞 관찰 1초 체크' 도입
+### ADR-20. 프론트엔드 기술 스택 선택(Flutter) 및 Figma 디자인 시스템·시안 구축
+- **고민:**
+  1. Streamlit 프로토타입을 넘어 실제 모바일 응급 앱으로 발전시킬 때 **Flutter vs React/Next.js(PWA) vs React Native** 중 어떤 방식이 가장 적합한지 비교 검토함.
+     - React/Next.js(PWA)는 URL 클릭만으로 즉시 실행·배포가 쉽고 SSE 처리가 간편하지만, iOS Safari에서 마이크 녹음·TTS·카메라·백그라운드 동작 제약이 큼.
+     - **Flutter**는 이미 보유한 숙련 스택이자, 최종 목표(`ADR-15`)인 **카메라 스냅샷·Push-to-Talk 마이크·TTS·GPS 주변 응급실/AED·`tel:119` 원터치 전화** 등 모바일 하드웨어 연동이 가장 안정적이며, 필요 시 `flutter build web`으로 데모 배포도 가능함.
+  2. 구현 전에 화면 구조와 시각 위계를 먼저 합의하기 위해 Figma로 디자인 시스템과 모바일 시안을 선구축하기로 결정.
+- **설계 결정 (`docs/design/first-aid-rag-mcp-chatbot.fig`, `docs/design/first_aid_tokens.json`, `docs/design/README.md`):**
+  1. **모바일 규격 및 타이포그래피:** Flutter 논리 해상도 **`390×844`**, 한국어 가독성이 높은 **`IBM Plex Sans KR`** 전수 통일.
+  2. **응급 시맨틱 디자인 토큰(`FirstAid Tokens`, 27종 변수):** 위급 신호를 0.5초 내 인지할 수 있도록 `119 Red(#DC2626)` · `Urgent Amber(#D97706)` · `Safe Teal(#0D9488)` · `Brand Blue(#2563EB)` · `Clean Slate Surface(#F8FAFC)` 체계로 분리하고, 추후 Flutter `ThemeData`에 바로 이식할 수 있도록 `docs/design/first_aid_tokens.json`으로 내보냄.
+  3. **재사용 컴포넌트 및 멀티모달 확장 자리 선반영:** 공통 컴포넌트 4종(`StatusBar`, `Call119Pill`, `SeverityBadge/Critical119`, `BottomNavBar`)을 컴포넌트화하고, 채팅 하단 고정 입력바에 추후 Phase C용 **📷 사진 촬영 버튼 · 🎙️ Push-to-Talk 음성 버튼** 자리를 미리 배치.
+  4. **산출물 저장소 보관:** Figma 라이브 링크, 로컬 원본 `.fig` 파일, 토큰 JSON, 화면별 미리보기 PNG 5종을 `docs/design/`에 일괄 버전 관리.
+
+---
+
+### ADR-21. 응급 현장 현실성 반영 — 별도 환자 정보 탭 폐기 및 '상담 시작 눈앞 관찰 1초 체크' 도입
 - **고민:**
   - 초기 Figma 4탭 시안에 포함했던 별도의 `환자 설정(기저질환·알레르기 입력)` 탭은 실제 응급 현장과 맞지 않음. 눈앞에서 환자가 쓰러진 급박한 상황에서 목격자가 별도 설정 탭에 들어가 기저질환·알레르기를 미리 파악·입력할 여유가 없음.
-- **설계 결정 (Figma Flutter Mobile UI):**
+- **설계 결정 (Figma Flutter Mobile UI `01-A`, `01-B`, `02`, `03`):**
   1. **하단 내비게이션 4탭 → 핵심 3탭 단순화:** `AI 상담` · `119 홈` · `응급실·AED`로 집중.
   2. **상담 진입 시 '눈앞 관찰 1초 체크(`01-A`)' 도입:**
      - 목격자가 눈으로 즉시 알 수 있는 정보(**추정 연령대:** `모름/성인/소아/영아`, **눈에 보이는 위급 증상:** `의식·반응 없음`, `숨을 안 쉬어요`, `목에 뭐가 걸림`, `피가 멈추지 않음`, `호흡곤란·목 부종`, `화상·골절·외상`)만 1~2초 안에 탭하고 바로 AI 상담(`01-B`)으로 연결.
      - 모르는 항목은 건너뛰고 하단 입력창에 바로 텍스트/음성 입력 가능.
   3. **기저질환·알레르기 입력의 보조화:** 별도 탭 대신 상담 시작 화면 하단의 접힌 아코디언(`아는 기저질환·알레르기 추가 (선택)`)으로 내려, 알고 있는 경우에만 선택 입력하도록 현장 마찰을 최소화.
+  4. **상단 컨텍스트 바 현실화 (`01-B`):** 사전 병력 대신 `눈앞 관찰 반영: 성인 · 호흡곤란/목 부종 · 119 우선 대응` 형태로 실제 관찰 기반 컨텍스트가 표시되도록 통일.
+
+---
+
+### ADR-22. GPS 좌표 기반 응급실·AED 최단 거리 조회 및 국립중앙의료원 OpenAPI(`B552657`) 정식 연동 구조 구현
+- **고민:**
+  1. 초기 `emergency_facility_lookup.py`는 행정구역(`sido`/`sigungu`) 필터만 지원해, 실제 모바일 앱(`03. 주변 응급실·AED`)에서 사용자의 현위치 GPS(`lat`, `lon`) 기준 최단 거리순 정렬과 길찾기 연결이 불가능했음.
+  2. 또한 기존 AED 엔드포인트가 GPS 전용 오퍼레이션(`getAedLcinfoInqire`)에 행정구역 파라미터(`Q0`/`Q1`)를 전달하는 오매칭이 있었고, GPS 응급실 조회 시 실시간 가용병상(`hvec`)을 함께 보여주려면 `hpid` 기반 교차 결합이 필요했음.
+- **설계 결정 (`src/services/emergency_facility_lookup.py`, `src/mcp_server/tools.py`, `src/mcp_server/server.py`, `src/api/routes.py`, `app/ui_app.py`):**
+  1. **국립중앙의료원(`B552657`) 4개 정식 OpenAPI 오퍼레이션 분리 연동:**
+     - 응급실 GPS: `getEgytLcinfoInqire` (`WGS84_LON`, `WGS84_LAT`) + `getEmrrmRltmUsefulSckbdInfoInqire` `hpid` 교차 결합(거리 + 실시간 가용병상·CT/MRI 동시 제공).
+     - 응급실 행정구역: `getEmrrmRltmUsefulSckbdInfoInqire` (`STAGE1`, `STAGE2`).
+     - AED GPS: `getAedLcinfoInqire` (`WGS84_LON`, `WGS84_LAT`) / AED 행정구역: `getEgytAedManageInfoInqire` (`Q0`, `Q1`).
+     - URL 인코딩/디코딩 `serviceKey` 자동 판별, XML `resultCode != "00"` 오류 안전 폴백, 60초 TTL 캐시 적용.
+  2. **오프라인/키 미설정 시 WGS84 Haversine 최단 거리 폴백:** 전국 25개 권역응급의료센터 및 주요 공공거점 AED 디렉터리에 WGS84 좌표를 탑재해 `DATA_GO_KR_API_KEY` 미설정 상태에서도 거리순 정렬(`distance_km`, `distance_m`) 및 `tel:`·카카오맵·네이버지도 딥링크를 즉시 반환.
+  3. **모바일 단일 호출 엔드포인트 신설:** `GET /api/v1/facilities/nearby` 추가(응급실+AED 동시 반환, `lat`/`lon` 한쪽 누락 시 `422` 검증).
+- **검증 결과:**
+  - `pytest` **80 / 80 PASS (100%, 5.72s)** — GPS Haversine 거리순 정렬, 모의 OpenAPI XML(`hpid` 실시간 병상 교차 결합), `resultCode=30` 폴백, `/api/v1/facilities/nearby` 통합 테스트 통과.
+  - MCP `stdio` 서버 연동 점검 **PASS** (6 Tools · 4 Resources).

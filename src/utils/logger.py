@@ -14,6 +14,8 @@ _SENSITIVE_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"\bsk-(?:proj-)?[A-Za-z0-9_-]{16,}\b"), "sk-***REDACTED***"),
     # Bearer 토큰
     (re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._-]{12,}\b"), "Bearer ***REDACTED***"),
+    # URL 쿼리 내 serviceKey 파라미터 (공공데이터포털 인증키)
+    (re.compile(r"(?i)(serviceKey=)([^&\s'\"]+)"), r"\1***REDACTED***"),
     # 환경변수/JSON 내 키=값 형태
     (
         re.compile(

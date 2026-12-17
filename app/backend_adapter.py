@@ -159,17 +159,24 @@ def reset_fastapi_session(
 def fetch_emergency_facilities_api(
     kind: str,
     *,
-    sido: str = "서울특별시",
+    sido: str | None = None,
     sigungu: str | None = None,
+    lat: float | None = None,
+    lon: float | None = None,
     limit: int = 5,
     api_base_url: str = "http://127.0.0.1:8000",
     timeout_sec: float = 8.0,
 ) -> dict[str, Any]:
-    """FastAPI `/api/v1/facilities/{er|aed}` 엔드포인트로 응급실 또는 AED 정보를 조회합니다."""
-    endpoint = "er" if kind == "er" else "aed"
-    params: dict[str, Any] = {"sido": sido, "limit": limit}
+    """FastAPI `/api/v1/facilities/{er|aed|nearby}` 엔드포인트로 응급실 또는 AED 정보를 조회합니다."""
+    endpoint = kind if kind in {"er", "aed", "nearby"} else "nearby"
+    params: dict[str, Any] = {"limit": limit}
+    if sido and sido.strip():
+        params["sido"] = sido.strip()
     if sigungu and sigungu.strip():
         params["sigungu"] = sigungu.strip()
+    if lat is not None and lon is not None:
+        params["lat"] = lat
+        params["lon"] = lon
     url = f"{api_base_url.rstrip('/')}/api/v1/facilities/{endpoint}"
     with httpx.Client(timeout=timeout_sec) as client:
         resp = client.get(url, params=params)

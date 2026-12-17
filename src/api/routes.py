@@ -297,23 +297,47 @@ def metrics_endpoint(request: Request) -> dict[str, Any]:
 
 @router.get("/facilities/er")
 def find_emergency_rooms_endpoint(
-    sido: str = Query(default="서울특별시", description="시·도 (예: 서울특별시, 경기, 부산)"),
+    sido: str | None = Query(default=None, description="시·도 (예: 서울특별시, 경기, 부산 — lat/lon 미지정 시 기본 서울특별시)"),
     sigungu: str | None = Query(default=None, description="시·군·구 (선택, 예: 강남구, 수원시)"),
+    lat: float | None = Query(default=None, ge=-90.0, le=90.0, description="현위치 위도 (WGS84, 예: 37.4979)"),
+    lon: float | None = Query(default=None, ge=-180.0, le=180.0, description="현위치 경도 (WGS84, 예: 127.0276)"),
     limit: int = Query(default=5, ge=1, le=15, description="반환 건수"),
 ) -> dict[str, Any]:
-    """MCP 도구와 동일한 로직으로 권역응급의료센터 및 실시간 응급실 가용 병상을 조회합니다."""
+    """GPS 좌표(최단 거리순) 또는 행정구역 기준으로 응급의료기관 및 실시간 가용 병상을 조회합니다."""
     from src.mcp_server.tools import find_emergency_rooms_tool
 
-    return find_emergency_rooms_tool(sido=sido, sigungu=sigungu, limit=limit)
+    if (lat is None) != (lon is None):
+        raise HTTPException(status_code=422, detail="lat과 lon은 함께 전달해야 합니다.")
+    return find_emergency_rooms_tool(sido=sido, sigungu=sigungu, lat=lat, lon=lon, limit=limit)
 
 
 @router.get("/facilities/aed")
 def find_nearby_aed_endpoint(
-    sido: str = Query(default="서울특별시", description="시·도 (예: 서울특별시, 경기, 부산)"),
+    sido: str | None = Query(default=None, description="시·도 (예: 서울특별시, 경기, 부산 — lat/lon 미지정 시 기본 서울특별시)"),
     sigungu: str | None = Query(default=None, description="시·군·구 (선택, 예: 강남구, 수원시)"),
+    lat: float | None = Query(default=None, ge=-90.0, le=90.0, description="현위치 위도 (WGS84, 예: 37.4979)"),
+    lon: float | None = Query(default=None, ge=-180.0, le=180.0, description="현위치 경도 (WGS84, 예: 127.0276)"),
     limit: int = Query(default=5, ge=1, le=15, description="반환 건수"),
 ) -> dict[str, Any]:
-    """MCP 도구와 동일한 로직으로 주변 자동심장충격기(AED) 설치 위치를 조회합니다."""
+    """GPS 좌표(최단 거리순) 또는 행정구역 기준으로 주변 자동심장충격기(AED) 설치 위치를 조회합니다."""
     from src.mcp_server.tools import find_nearby_aed_tool
 
-    return find_nearby_aed_tool(sido=sido, sigungu=sigungu, limit=limit)
+    if (lat is None) != (lon is None):
+        raise HTTPException(status_code=422, detail="lat과 lon은 함께 전달해야 합니다.")
+    return find_nearby_aed_tool(sido=sido, sigungu=sigungu, lat=lat, lon=lon, limit=limit)
+
+
+@router.get("/facilities/nearby")
+def find_nearby_facilities_endpoint(
+    sido: str | None = Query(default=None, description="시·도 (선택)"),
+    sigungu: str | None = Query(default=None, description="시·군·구 (선택)"),
+    lat: float | None = Query(default=None, ge=-90.0, le=90.0, description="현위치 위도 (WGS84)"),
+    lon: float | None = Query(default=None, ge=-180.0, le=180.0, description="현위치 경도 (WGS84)"),
+    limit: int = Query(default=5, ge=1, le=15, description="항목별 반환 건수"),
+) -> dict[str, Any]:
+    """Flutter 모바일 `03. 주변 응급실·AED` 화면용 통합 조회(단일 호출로 응급실+AED 동시 반환)."""
+    from src.mcp_server.tools import find_nearby_emergency_resources_tool
+
+    if (lat is None) != (lon is None):
+        raise HTTPException(status_code=422, detail="lat과 lon은 함께 전달해야 합니다.")
+    return find_nearby_emergency_resources_tool(sido=sido, sigungu=sigungu, lat=lat, lon=lon, limit=limit)
