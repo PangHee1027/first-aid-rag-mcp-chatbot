@@ -28,8 +28,8 @@ conda-meta/
 # ==========================================
 # 3. 모델 체크포인트 / 파인튜닝 산출물 / 로그
 # ==========================================
-models/
-!models/.gitkeep
+/models/
+!/models/.gitkeep
 logs/
 !logs/.gitkeep
 *.log
