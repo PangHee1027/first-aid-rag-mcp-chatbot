@@ -158,6 +158,11 @@ flowchart TB
 │   ├── vectorstore/            # ChromaDB (chroma_openai_large_dev)
 │   └── evaluation/             # 검색·E2E 36문항 평가셋
 ├── docs/                       # 01~06 프로젝트 상세 산출물 문서
+├── mobile/                     # Flutter 모바일 앱 (Android · Web, Figma 시안 1:1 구현)
+│   ├── lib/theme/              # FirstAidTokens (Figma 27종 토큰 1:1 매핑)
+│   ├── lib/services/           # FastAPI SSE(FetchClient/http) · 응급실/AED 클라이언트
+│   ├── lib/screens/            # 3탭 (01-A/B AI상담 · 02 119홈 · 03 응급실·AED)
+│   └── test/                   # Flutter 위젯 통합 테스트
 ├── scripts/
 │   ├── chat_cli.py             # 대화형 터미널 CLI
 │   ├── run_rag_mcp_demo.py     # MCP stdio 점검 및 단건 RAG 실행
@@ -190,10 +195,15 @@ Copy-Item .env.example .env
 # 3) FastAPI REST / SSE 백엔드 서버 실행 (터미널 1, 필수)
 uvicorn src.api.main:app --host 127.0.0.1 --port 8000
 
-# 4) Streamlit 멀티뷰 웹 UI 실행 (터미널 2)
+# 4) Flutter 모바일 앱 실행 (터미널 2 — Chrome 웹 또는 Android 에뮬레이터)
+cd mobile
+flutter run -d chrome
+# (또는 프로덕션 웹 빌드: flutter build web --release)
+
+# 5) Streamlit 프로토타입 UI 실행 (선택)
 streamlit run app/ui_app.py --server.port 8501
 
-# 5) 대화형 CLI 또는 MCP stdio 점검
+# 6) 대화형 CLI 또는 MCP stdio 점검
 python scripts/chat_cli.py
 python scripts/run_rag_mcp_demo.py --mode mcp-check
 ```

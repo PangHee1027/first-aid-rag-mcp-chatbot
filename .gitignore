@@ -68,3 +68,15 @@ src/ingestion/*_backup*.py
 *.bak
 .DS_Store
 Thumbs.db
+
+# ==========================================
+# 6. Flutter 모바일 앱 빌드 산출물
+# ==========================================
+mobile/build/
+mobile/.dart_tool/
+mobile/.flutter-plugins
+mobile/.flutter-plugins-dependencies
+mobile/.packages
+mobile/.pub-cache/
+mobile/android/.gradle/
+mobile/android/local.properties

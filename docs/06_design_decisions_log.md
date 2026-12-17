@@ -381,5 +381,18 @@
   2. **오프라인/키 미설정 시 WGS84 Haversine 최단 거리 폴백:** 전국 25개 권역응급의료센터 및 주요 공공거점 AED 디렉터리에 WGS84 좌표를 탑재해 `DATA_GO_KR_API_KEY` 미설정 상태에서도 거리순 정렬(`distance_km`, `distance_m`) 및 `tel:`·카카오맵·네이버지도 딥링크를 즉시 반환.
   3. **모바일 단일 호출 엔드포인트 신설:** `GET /api/v1/facilities/nearby` 추가(응급실+AED 동시 반환, `lat`/`lon` 한쪽 누락 시 `422` 검증).
 - **검증 결과:**
-  - `pytest` **80 / 80 PASS (100%, 5.72s)** — GPS Haversine 거리순 정렬, 모의 OpenAPI XML(`hpid` 실시간 병상 교차 결합), `resultCode=30` 폴백, `/api/v1/facilities/nearby` 통합 테스트 통과.
+  - `pytest` **80 / 80 PASS (100%, 4.38s)** — GPS Haversine 거리순 정렬, 모의 OpenAPI XML(`hpid` 실시간 병상 교차 결합), `resultCode=30` 폴백, `/api/v1/facilities/nearby` 통합 테스트 통과.
   - MCP `stdio` 서버 연동 점검 **PASS** (6 Tools · 4 Resources).
+
+---
+
+### ADR-23. Flutter 모바일 앱(`mobile/`) 1차 구현 및 실시간 SSE·공공데이터 OpenAPI 연동
+- **설계 결정 (`mobile/lib/`, `src/api/main.py`):**
+  1. **Figma 시안 1:1 코드화:** `FirstAidTokens` 27종 변수(`first_aid_tokens.dart`), 핵심 3탭(`AI 상담` · `119 홈` · `응급실·AED`), `01-A` 눈앞 관찰 1초 체크 → `01-B` 0.02초 119 배너 선표시 + 실시간 토큰 스트리밍 + 멀티턴 후속 칩 구현.
+  2. **크로스플랫폼 실시간 SSE 스트리밍:** 조건부 import(`http_client_factory.dart`)로 Flutter Web에서는 `fetch_client`(`RequestMode.cors`), Android/VM에서는 `http.Client`를 자동 선택해 브라우저 버퍼링 없는 진짜 실시간 SSE 토큰 스트리밍을 보장(오류 시 `/api/v1/chat` 안전 폴백).
+  3. **FastAPI 로컬 포트 CORS 정규식 허용:** `allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$"` 추가로 Flutter Web 임의 로컬 포트와 무충돌 연동.
+  4. **Phase C 멀티모달 확장 대비:** 하단 고정 입력바(`MultimodalInputBar`)에 📷 사진·🎙️ Push-to-Talk 음성 슬롯 선반영.
+- **검증 결과:**
+  - `flutter analyze`: **0 issues** (`material_ui` Flutter 3.50 최신 규격 준수).
+  - `flutter test`: **All tests passed** (`01-A`→`01-B` SSE 119 선표시, 3탭 전환, 실시간 병상·AED 토글 위젯 테스트 통과).
+  - `flutter build web --release`: **빌드 성공** (`Wasm dry run succeeded`).

@@ -1,0 +1,170 @@
+import 'package:first_aid_mobile/main.dart';
+import 'package:first_aid_mobile/models/models.dart';
+import 'package:first_aid_mobile/services/api_client.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+class _FakeFirstAidApiClient extends FirstAidApiClient {
+  _FakeFirstAidApiClient() : super(baseUrl: 'http://127.0.0.1:8000');
+
+  @override
+  Future<QAResponseModel> streamChat({
+    required String query,
+    required String sessionId,
+    Map<String, dynamic> patientContext = const {},
+    void Function(String label)? onStatus,
+    void Function(TriageEventData triage)? onTriage,
+    void Function(String delta)? onToken,
+  }) async {
+    onStatus?.call('119 레드플래그 확인 완료');
+    onTriage?.call(
+      const TriageEventData(
+        emergencyLevel: 'critical_119',
+        call119: true,
+        redFlags: ['아나필락시스(전신 알레르기 반응): 즉시 119 신고'],
+        needsClarification: false,
+        elapsedMs: 21.0,
+      ),
+    );
+    onToken?.call('### 즉시 확인\n**지금 즉시 119에 신고하세요.**');
+    return QAResponseModel(
+      question: query,
+      answer: '### 즉시 확인\n**지금 즉시 119에 신고하세요.**',
+      citations: const [
+        CitationItem(
+          docName: '아나필락시스',
+          sourceType: 'external',
+          chunkId: 'EXT-22_0001',
+          page: '응급처치',
+          snippet: '즉시 119에 신고하고 에피네프린을 사용합니다.',
+        ),
+      ],
+      routeTaken: 'rag',
+      emergencyLevel: 'critical_119',
+      call119: true,
+      isRefused: false,
+      needsClarification: false,
+      redFlags: const ['아나필락시스(전신 알레르기 반응): 즉시 119 신고'],
+      contraindications: const ['의식이 흐린 환자에게 물이나 약을 먹이지 마세요.'],
+      latencyMs: 1450.0,
+    );
+  }
+
+  @override
+  Future<ProtocolsPayload> fetchProtocols() async {
+    return const ProtocolsPayload(
+      redFlags: OfflineFallbackProtocols.redFlags,
+      protocols: OfflineFallbackProtocols.protocols,
+    );
+  }
+
+  @override
+  Future<NearbyFacilitiesResult> fetchNearbyFacilities({
+    String? sido,
+    String? sigungu,
+    double? lat,
+    double? lon,
+    int limit = 6,
+  }) async {
+    return const NearbyFacilitiesResult(
+      queryType: 'gps',
+      erMode: 'live_openapi',
+      aedMode: 'live_openapi',
+      sido: '서울특별시',
+      centerLat: 37.4979,
+      centerLon: 127.0276,
+      emergencyRooms: [
+        EmergencyRoomItem(
+          name: '연세대학교의과대학강남세브란스병원',
+          tel: '02-2019-3114',
+          address: '서울특별시 강남구 언주로 211',
+          lat: 37.4928,
+          lon: 127.0463,
+          distanceKm: 1.75,
+          distanceM: 1750,
+          availableErBeds: 4,
+          ctAvailable: 'Y',
+          mriAvailable: 'Y',
+        ),
+      ],
+      aeds: [
+        AedItem(
+          org: '2호선 강남역',
+          place: '강남역 2호선 고객안전실 앞',
+          address: '서울특별시 강남구 강남대로 지하396',
+          tel: '02-6110-2221',
+          lat: 37.4981,
+          lon: 127.0283,
+          distanceKm: 0.07,
+          distanceM: 70,
+        ),
+      ],
+      erNotice: '실시간 병상 정보는 수 분 지연될 수 있습니다.',
+      aedNotice: '심정지 시 즉시 가슴압박을 시작하세요.',
+    );
+  }
+}
+
+void main() {
+  testWidgets('Splash screen displays logo and transitions to main 3-tab app',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(420, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final fakeClient = _FakeFirstAidApiClient();
+    await tester.pumpWidget(
+      FirstAidApp(apiClient: fakeClient, showSplash: true, enableMapTiles: false),
+    );
+    await tester.pump(const Duration(milliseconds: 200));
+
+    expect(find.text('응급처치 AI 어시스턴트'), findsOneWidget);
+    expect(find.text('공식 응급 프로토콜 · 실시간 위치 연결 중...'), findsOneWidget);
+
+    // 1.3초 후 자동 전환 확인
+    await tester.pump(const Duration(milliseconds: 1400));
+    await tester.pumpAndSettle();
+    expect(find.text('지금 눈앞에 보이는 정보만 선택하세요'), findsOneWidget);
+  });
+
+  testWidgets('3-tab navigation, Pre-Chat triage, and interactive map marker click card',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(420, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final fakeClient = _FakeFirstAidApiClient();
+    await tester.pumpWidget(
+      FirstAidApp(apiClient: fakeClient, showSplash: false, enableMapTiles: false),
+    );
+    await tester.pumpAndSettle();
+
+    // 1. 01-A -> 01-B SSE 119 배너
+    await tester.tap(find.text('호흡곤란 · 목 부종'));
+    await tester.pump();
+    await tester.tap(find.text('선택한 상황으로 AI 응급 상담 시작'));
+    await tester.pumpAndSettle();
+    expect(find.text('지금 바로 119 전화 연결'), findsOneWidget);
+
+    // 2. Tab 2 (119 홈)
+    await tester.tap(find.text('119 홈'));
+    await tester.pumpAndSettle();
+    expect(find.text('생명이 위급한 상황인가요?'), findsOneWidget);
+
+    // 3. Tab 3 (응급실·AED) 실제 지도 마커 클릭 → 상세 카드 표시 확인
+    await tester.tap(find.text('응급실·AED'));
+    await tester.pumpAndSettle();
+    expect(find.text('연세대학교의과대학강남세브란스병원'), findsOneWidget);
+    expect(find.byKey(const ValueKey('selected_pin_card')), findsNothing);
+
+    // 지도 위 AED 마커 직접 클릭!
+    final aedMarker = find.byKey(const ValueKey('marker_aed_2호선 강남역_강남역 2호선 고객안전실 앞'));
+    expect(aedMarker, findsOneWidget);
+    await tester.tap(aedMarker);
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('selected_pin_card')), findsOneWidget);
+    expect(find.text('선택한 AED · 2호선 강남역'), findsOneWidget);
+    expect(find.text('설치 위치: 강남역 2호선 고객안전실 앞'), findsOneWidget);
+  });
+}

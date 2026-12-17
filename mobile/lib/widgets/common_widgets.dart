@@ -1,0 +1,419 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../theme/first_aid_tokens.dart';
+
+/// 119 또는 응급실 전화 연결 유틸리티 (웹/데스크톱에서는 안내 다이얼로그 제공).
+Future<void> launchPhoneCall(BuildContext context, String tel, {String label = '119'}) async {
+  final cleaned = tel.replaceAll(RegExp(r'[^0-9+]'), '');
+  final uri = Uri(scheme: 'tel', path: cleaned);
+  try {
+    final launched = await launchUrl(uri);
+    if (!launched && context.mounted) {
+      _showTelFallback(context, label, tel);
+    }
+  } catch (_) {
+    if (context.mounted) {
+      _showTelFallback(context, label, tel);
+    }
+  }
+}
+
+Future<void> launchExternalMapUrl(BuildContext context, String url) async {
+  final uri = Uri.tryParse(url);
+  if (uri == null) return;
+  try {
+    await launchUrl(uri, mode: LaunchMode.externalApplication);
+  } catch (_) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('지도 링크를 열 수 없습니다: $url')),
+      );
+    }
+  }
+}
+
+void _showTelFallback(BuildContext context, String label, String tel) {
+  ScaffoldMessenger.of(context).showSnackBar(
+    SnackBar(
+      backgroundColor: FirstAidTokens.emergencyRed,
+      content: Text('$label 전화 연결 ($tel) — 모바일 기기에서 즉시 다이얼로 연결됩니다.'),
+    ),
+  );
+}
+
+/// Figma `Comp/Call119Pill` 구현.
+class Call119PillButton extends StatelessWidget {
+  const Call119PillButton({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: FirstAidTokens.emergencyRed,
+      borderRadius: BorderRadius.circular(FirstAidTokens.radiusPill),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(FirstAidTokens.radiusPill),
+        onTap: () => launchPhoneCall(context, '119', label: '119 긴급 신고'),
+        child: const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.phone_in_talk_rounded, size: 15, color: FirstAidTokens.textInverse),
+              SizedBox(width: 5),
+              Text(
+                '119 신고',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: FirstAidTokens.textInverse,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 공통 상단 AppBar (제목 + 부제 + 우측 `119 신고` 버튼).
+class EmergencyHeaderBar extends StatelessWidget {
+  const EmergencyHeaderBar({
+    super.key,
+    required this.title,
+    required this.subtitle,
+    this.trailingExtra,
+  });
+
+  final String title;
+  final String subtitle;
+  final Widget? trailingExtra;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: const BoxDecoration(
+        color: FirstAidTokens.surfaceCard,
+        border: Border(bottom: BorderSide(color: FirstAidTokens.borderDefault)),
+      ),
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: const TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                    color: FirstAidTokens.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  subtitle,
+                  style: const TextStyle(
+                    fontSize: 11,
+                    color: FirstAidTokens.textMuted,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (trailingExtra != null) ...[
+            trailingExtra!,
+            const SizedBox(width: 8),
+          ],
+          const Call119PillButton(),
+        ],
+      ),
+    );
+  }
+}
+
+/// Figma `Comp/SeverityBadge/*` 구현.
+class SeverityBadge extends StatelessWidget {
+  const SeverityBadge({
+    super.key,
+    required this.emergencyLevel,
+    required this.call119,
+    this.needsClarification = false,
+    this.triageElapsedMs,
+  });
+
+  final String emergencyLevel;
+  final bool call119;
+  final bool needsClarification;
+  final double? triageElapsedMs;
+
+  @override
+  Widget build(BuildContext context) {
+    final Color bg;
+    final Color border;
+    final Color fg;
+    final IconData icon;
+    final String label;
+
+    if (needsClarification) {
+      bg = FirstAidTokens.brandBlueSoft;
+      border = FirstAidTokens.brandBlue.withValues(alpha: 0.35);
+      fg = FirstAidTokens.brandBlue;
+      icon = Icons.help_outline_rounded;
+      label = '핵심 조건 확인 필요';
+    } else if (call119 || emergencyLevel == 'critical_119') {
+      bg = FirstAidTokens.emergencyRedSoft;
+      border = FirstAidTokens.emergencyRedBorder;
+      fg = FirstAidTokens.emergencyRed;
+      icon = Icons.error_outline_rounded;
+      final msTag =
+          triageElapsedMs != null ? ' · ${triageElapsedMs!.round()}ms 선표시' : '';
+      label = '즉시 119 신고 권고$msTag';
+    } else if (emergencyLevel == 'urgent') {
+      bg = FirstAidTokens.urgentAmberSoft;
+      border = FirstAidTokens.urgentAmberBorder;
+      fg = FirstAidTokens.urgentAmber;
+      icon = Icons.warning_amber_rounded;
+      label = '신속 응급처치 필요';
+    } else {
+      bg = FirstAidTokens.safeTealSoft;
+      border = FirstAidTokens.safeTeal.withValues(alpha: 0.35);
+      fg = FirstAidTokens.safeTeal;
+      icon = Icons.verified_user_outlined;
+      label = '일반 응급 안내';
+    }
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(FirstAidTokens.radiusPill),
+        border: Border.all(color: border),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 14, color: fg),
+          const SizedBox(width: 5),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: fg,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Figma `BottomPinnedChatInputBar` 구현 (📷 사진 예정 · 텍스트 · 🎙️ Push-to-Talk 예정 · 전송).
+class MultimodalInputBar extends StatelessWidget {
+  const MultimodalInputBar({
+    super.key,
+    required this.controller,
+    required this.hintText,
+    required this.isBusy,
+    required this.onSubmit,
+  });
+
+  final TextEditingController controller;
+  final String hintText;
+  final bool isBusy;
+  final VoidCallback onSubmit;
+
+  void _showPhaseCNotice(BuildContext context, String feature) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('$feature 기능은 Phase C(ADR-15)에서 FastAPI 멀티모달 엔드포인트와 연동될 예정입니다.'),
+        duration: const Duration(seconds: 2),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: const BoxDecoration(
+        color: FirstAidTokens.surfaceCard,
+        border: Border(top: BorderSide(color: FirstAidTokens.borderDefault)),
+      ),
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+      child: Row(
+        children: [
+          _SmallIconAction(
+            icon: Icons.photo_camera_outlined,
+            bg: FirstAidTokens.surfaceSubtle,
+            fg: FirstAidTokens.textSecondary,
+            tooltip: '사진 촬영 (Phase C 예정)',
+            onTap: () => _showPhaseCNotice(context, '스냅샷 사진 Visual Triage'),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: TextField(
+              controller: controller,
+              enabled: !isBusy,
+              textInputAction: TextInputAction.send,
+              onSubmitted: (_) => onSubmit(),
+              style: const TextStyle(fontSize: 13, color: FirstAidTokens.textPrimary),
+              decoration: InputDecoration(
+                hintText: hintText,
+                hintStyle: const TextStyle(fontSize: 12, color: FirstAidTokens.textMuted),
+                filled: true,
+                fillColor: FirstAidTokens.surfaceSubtle,
+                isDense: true,
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(20),
+                  borderSide: BorderSide.none,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          _SmallIconAction(
+            icon: Icons.mic_none_rounded,
+            bg: FirstAidTokens.brandBlueSoft,
+            fg: FirstAidTokens.brandBlue,
+            tooltip: '버튼 음성 입력 Push-to-Talk (Phase C 예정)',
+            onTap: () => _showPhaseCNotice(context, '버튼형 음성 입력(Push-to-Talk STT)'),
+          ),
+          const SizedBox(width: 8),
+          _SmallIconAction(
+            icon: isBusy ? Icons.hourglass_top_rounded : Icons.send_rounded,
+            bg: isBusy ? FirstAidTokens.textMuted : FirstAidTokens.brandBlue,
+            fg: FirstAidTokens.textInverse,
+            tooltip: '전송',
+            onTap: isBusy ? null : onSubmit,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SmallIconAction extends StatelessWidget {
+  const _SmallIconAction({
+    required this.icon,
+    required this.bg,
+    required this.fg,
+    required this.tooltip,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final Color bg;
+  final Color fg;
+  final String tooltip;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: bg,
+        borderRadius: BorderRadius.circular(10),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(10),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(9),
+            child: Icon(icon, size: 19, color: fg),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 마크다운 헤딩(`###`), 볼드(`**...**`), 불릿(`- `)을 깔끔하게 렌더링하는 경량 위젯.
+class CleanEmergencyMarkdown extends StatelessWidget {
+  const CleanEmergencyMarkdown({super.key, required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final lines = text.split('\n');
+    final children = <Widget>[];
+
+    for (final raw in lines) {
+      final line = raw.trimRight();
+      if (line.trim().isEmpty) {
+        children.add(const SizedBox(height: 6));
+        continue;
+      }
+      final headingMatch = RegExp(r'^#{1,4}\s+(.+)$').firstMatch(line.trim());
+      if (headingMatch != null) {
+        final headingText = headingMatch.group(1)!.replaceAll('**', '');
+        children.add(
+          Padding(
+            padding: const EdgeInsets.only(top: 6, bottom: 4),
+            child: Text(
+              headingText,
+              style: const TextStyle(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w700,
+                color: FirstAidTokens.textPrimary,
+              ),
+            ),
+          ),
+        );
+        continue;
+      }
+
+      children.add(
+        Padding(
+          padding: const EdgeInsets.only(bottom: 3),
+          child: RichText(
+            text: TextSpan(
+              style: const TextStyle(
+                fontSize: 13,
+                height: 1.5,
+                fontFamily: FirstAidTokens.fontFamily,
+                color: FirstAidTokens.textSecondary,
+              ),
+              children: _parseBoldSpans(line.trim()),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: children,
+    );
+  }
+
+  List<TextSpan> _parseBoldSpans(String line) {
+    final spans = <TextSpan>[];
+    final pattern = RegExp(r'\*\*(.+?)\*\*');
+    int lastEnd = 0;
+    for (final m in pattern.allMatches(line)) {
+      if (m.start > lastEnd) {
+        spans.add(TextSpan(text: line.substring(lastEnd, m.start)));
+      }
+      spans.add(
+        TextSpan(
+          text: m.group(1),
+          style: const TextStyle(
+            fontWeight: FontWeight.w700,
+            color: FirstAidTokens.textPrimary,
+          ),
+        ),
+      );
+      lastEnd = m.end;
+    }
+    if (lastEnd < line.length) {
+      spans.add(TextSpan(text: line.substring(lastEnd)));
+    }
+    return spans;
+  }
+}
