@@ -564,3 +564,23 @@
 - **검증 결과:**
   - `pytest tests -q`: **120 / 120 PASS (100%)** (`test_bites_protocol_separates_mild_sting_from_snakebite_and_anaphylaxis` 추가).
   - 라이브 FastAPI 톤 검증: 기도폐쇄 후속(`critical_119` · `followup_merge`), 손 화상(`urgent` · `call_119=false`), 경미한 벌 쏘임(`urgent` · `call_119=false`) 모두 배지-본문 톤 100% 일치 확인.
+
+---
+
+### ADR-33. 멀티모달 API 단가 산출 근거 정립 및 관리자 콘솔 실시간 추정 비용 대시보드 구현
+- **고민:**
+  - 스냅샷 사진 Visual Triage와 Push-to-Talk 음성 입력이 실서비스 수준으로 완성된 시점에서, 실제 운영 시 **사진 1장·음성 1초·상담 1턴당 어느 정도의 API 비용이 발생하는지** 정량적으로 검증하고, 운영자가 관리자 콘솔에서 누적 비용을 실시간 감시할 수 있어야 함.
+- **단가 및 1회 상담 비용 산출 근거 (`\$1 ≈ ₩1,450` 기준):**
+  - **음성 인식(STT) 1초당:** `gpt-4o-mini-transcribe` 약 `\$0.003/분` = `\$0.00005/초` (**약 0.07원/초**, 10초 질문 약 **0.73원**, 최대 60초 약 4.4원; `whisper-1` 폴백 시 약 0.15원/초).
+  - **스냅샷 사진 1장(Visual Triage):** `gpt-6-luna` (`reasoning_effort="none"`, `detail="low"` 고정) 입력 ~650토큰(`\$0.10/1M`) + JSON 출력 ~300토큰(`\$0.50/1M`) = `\$0.00022~0.00030` (**약 0.3~0.45원/장**).
+  - **텍스트 RAG 1턴:** `text-embedding-3-large`(`\$0.13/1M`) + `gpt-6-luna` = `\$0.00040~0.00060` (**약 0.6~0.9원/턴**).
+  - **무료(`₩0`) 구성요소:** 기기 내장 한국어 TTS(`flutter_tts`), 국립중앙의료원 응급실·AED OpenAPI(`B552657`), OpenStreetMap 지도 타일, 로컬 규칙 OOD 차단·모호 조건 되묻기.
+  - **실제 1회 상담 총비용(RAG+TTS 포함):** 음성 10초 상담 **약 1.4~1.7원**, 사진 1장 상담 **약 1.0~1.3원**. 하루 100명(월 3,000명 · 9,000턴) 규모로 운영해도 **월 약 ₩12,000~15,000 (약 \$9~10)** 수준으로, 실시간 양방향 영상/음성(Realtime API) 대비 95% 이상 비용 절감 달성(`ADR-15` 전략 입증).
+- **설계 결정 (`src/services/session_store.py`, `src/api/routes.py`, `src/api/admin_routes.py`, `admin_app/`):**
+  1. SQLite `media_usage_events` 테이블을 신설해 `/voice/transcribe` 및 `/vision/analyze` 호출 시 원본 미디어는 절대 저장하지 않으면서 사용량(초/장)과 추정 USD 비용만 영속 기록.
+  2. `GET /api/v1/admin/overview`에 `estimated_cost`(누적 원화·달러, 턴당 평균 비용, RAG/사진/음성/무료 경로별 세부분석, 기준 단가)를 포함.
+  3. Flutter 관리자 콘솔(`admin_app`) `운영 현황` 화면에 **`누적 추정 API 비용`** KPI 카드 및 **`멀티모달 API 추정 비용 분석`** 상세 카드 추가.
+- **검증 결과:**
+  - `pytest tests -q`: **120 / 120 PASS (100%)** (`estimated_cost` API 검증 포함).
+  - `cd admin_app && flutter analyze && flutter test`: **0 issues · PASS** (`₩7.0` KPI 및 비용 분석 카드 위젯 테스트 통과).
+  - Flutter Web(`http://127.0.0.1:8081`) 및 Android Release APK(`응급처치 관리자`) 무선 설치(`am start`) 완료.

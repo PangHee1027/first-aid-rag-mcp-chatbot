@@ -37,6 +37,31 @@ class _FakeAdminApiClient extends AdminApiClient {
         'avg_latency_ms': 2450.0,
         'route_counts': {'rag': 7, 'clarify': 1, 'ood_block': 1, 'refuse': 1},
       },
+      estimatedCost: {
+        'exchange_rate_krw': 1450,
+        'total_usd': 0.0048,
+        'total_krw': 7.0,
+        'avg_per_turn_krw': 0.7,
+        'breakdown': {
+          'rag_turns': 8,
+          'rag_usd': 0.004,
+          'rag_krw': 5.8,
+          'vision_calls': 2,
+          'vision_usd': 0.0005,
+          'vision_krw': 0.7,
+          'voice_calls': 1,
+          'voice_seconds': 6.0,
+          'voice_usd': 0.0003,
+          'voice_krw': 0.4,
+          'zero_cost_turns': 2,
+        },
+        'unit_rates': {
+          'voice_per_sec_krw': 0.07,
+          'vision_per_photo_krw': 0.35,
+          'rag_per_turn_krw': 0.75,
+          'tts_and_public_api_krw': 0.0,
+        },
+      },
       recentRefuseSessions: [
         {
           'session_id': 'sess_refuse_1',
@@ -201,6 +226,8 @@ void main() {
     // 1. 운영 현황 대시보드
     expect(find.text('응급처치 AI 운영 대시보드'), findsOneWidget);
     expect(find.text('4건'), findsOneWidget);
+    expect(find.text('₩7.0'), findsOneWidget);
+    expect(find.byKey(const ValueKey('admin_cost_breakdown_card')), findsOneWidget);
 
     // 2. 세션·트레이스 모니터 전환
     await tester.tap(find.text('세션·트레이스'));

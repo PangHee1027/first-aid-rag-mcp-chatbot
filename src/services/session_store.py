@@ -40,6 +40,7 @@ class SessionStore:
         self._latencies_ms: list[float] = []
         self._total_requests: int = 0
         self._call_119_count: int = 0
+        self._media_usage: list[dict[str, Any]] = []
 
         if self._db_path is not None:
             self._init_sqlite()
@@ -63,6 +64,18 @@ class SessionStore:
                 )
                 """
             )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS media_usage_events (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    created_at TEXT NOT NULL,
+                    event_type TEXT NOT NULL,
+                    model TEXT NOT NULL,
+                    units REAL NOT NULL,
+                    usd_cost REAL NOT NULL
+                )
+                """
+            )
             conn.commit()
 
     def _load_all_from_sqlite(self) -> None:
@@ -82,6 +95,20 @@ class SessionStore:
                 updated_at=updated_at,
                 patient_context=ctx if isinstance(ctx, dict) else {},
                 turns=turns if isinstance(turns, list) else [],
+            )
+        with self._connect() as conn:
+            u_rows = conn.execute(
+                "SELECT created_at, event_type, model, units, usd_cost FROM media_usage_events ORDER BY id ASC"
+            ).fetchall()
+        for created_at, event_type, model, units, usd_cost in u_rows:
+            self._media_usage.append(
+                {
+                    "created_at": created_at,
+                    "event_type": event_type,
+                    "model": model,
+                    "units": float(units),
+                    "usd_cost": float(usd_cost),
+                }
             )
 
     def _persist_record(self, rec: SessionRecord) -> None:
@@ -344,6 +371,106 @@ class SessionStore:
                 "persistence_mode": self.persistence_mode,
                 "db_path": str(self._db_path) if self._db_path else None,
             }
+
+    def record_media_usage(
+        self,
+        *,
+        event_type: str,
+        model: str,
+        units: float,
+        usd_cost: float,
+    ) -> None:
+        """사진 Visual Triage(`vision`) 또는 음성 STT(`voice_stt`) 호출 비용을 기록합니다(원본 파일 미저장)."""
+        now = datetime.now(timezone.utc).isoformat()
+        event = {
+            "created_at": now,
+            "event_type": event_type,
+            "model": model,
+            "units": float(units),
+            "usd_cost": float(usd_cost),
+        }
+        with self._lock:
+            self._media_usage.append(event)
+            if self._db_path is not None:
+                with self._connect() as conn:
+                    conn.execute(
+                        """
+                        INSERT INTO media_usage_events (created_at, event_type, model, units, usd_cost)
+                        VALUES (?, ?, ?, ?, ?)
+                        """,
+                        (now, event_type, model, float(units), float(usd_cost)),
+                    )
+                    conn.commit()
+
+    def get_estimated_cost_summary(self, *, exchange_rate_krw: float = 1450.0) -> dict[str, Any]:
+        """누적 RAG 턴 + 사진 Visual Triage + 음성 STT 추정 API 비용(USD/KRW)을 집계합니다."""
+        # gpt-6-luna ($0.10/1M in, $0.50/1M out) + text-embedding-3-large ($0.13/1M) 기준
+        rag_unit_usd = 0.00052  # 평균 ~0.75원/턴
+        refuse_unit_usd = 0.00018  # 임베딩 + llm_guard (~0.26원/턴)
+
+        with self._lock:
+            rag_turns = 0
+            refuse_turns = 0
+            zero_cost_turns = 0
+            for rec in self._sessions.values():
+                for t in rec.turns:
+                    if t.get("role") != "assistant":
+                        continue
+                    route = str(t.get("route_taken") or "")
+                    if route == "rag":
+                        rag_turns += 1
+                    elif route == "refuse":
+                        refuse_turns += 1
+                    else:
+                        zero_cost_turns += 1
+
+            vision_calls = 0
+            vision_usd = 0.0
+            voice_calls = 0
+            voice_seconds = 0.0
+            voice_usd = 0.0
+
+            for ev in self._media_usage:
+                et = str(ev.get("event_type") or "")
+                if et == "vision":
+                    vision_calls += 1
+                    vision_usd += float(ev.get("usd_cost") or 0.0)
+                elif et == "voice_stt":
+                    voice_calls += 1
+                    voice_seconds += float(ev.get("units") or 0.0)
+                    voice_usd += float(ev.get("usd_cost") or 0.0)
+
+        rag_usd = (rag_turns * rag_unit_usd) + (refuse_turns * refuse_unit_usd)
+        total_usd = rag_usd + vision_usd + voice_usd
+        total_krw = total_usd * exchange_rate_krw
+        total_turns = rag_turns + refuse_turns + zero_cost_turns
+        avg_per_turn_krw = (total_krw / total_turns) if total_turns else 0.0
+
+        return {
+            "exchange_rate_krw": exchange_rate_krw,
+            "total_usd": round(total_usd, 6),
+            "total_krw": round(total_krw, 1),
+            "avg_per_turn_krw": round(avg_per_turn_krw, 2),
+            "breakdown": {
+                "rag_turns": rag_turns + refuse_turns,
+                "rag_usd": round(rag_usd, 6),
+                "rag_krw": round(rag_usd * exchange_rate_krw, 1),
+                "vision_calls": vision_calls,
+                "vision_usd": round(vision_usd, 6),
+                "vision_krw": round(vision_usd * exchange_rate_krw, 1),
+                "voice_calls": voice_calls,
+                "voice_seconds": round(voice_seconds, 1),
+                "voice_usd": round(voice_usd, 6),
+                "voice_krw": round(voice_usd * exchange_rate_krw, 1),
+                "zero_cost_turns": zero_cost_turns,
+            },
+            "unit_rates": {
+                "voice_per_sec_krw": 0.07,
+                "vision_per_photo_krw": 0.35,
+                "rag_per_turn_krw": 0.75,
+                "tts_and_public_api_krw": 0.0,
+            },
+        }
 
     def clear_all(self) -> int:
         """저장된 모든 세션을 초기화하고 삭제된 세션 건수를 반환합니다."""

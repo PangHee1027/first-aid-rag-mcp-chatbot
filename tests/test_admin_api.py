@@ -75,6 +75,9 @@ def test_admin_overview_and_session_filters() -> None:
     assert body["stats"]["total_sessions"] == 2
     assert body["stats"]["refuse_turns"] == 1
     assert body["stats"]["call_119_turns"] == 1
+    assert "estimated_cost" in body
+    assert body["estimated_cost"]["total_krw"] > 0
+    assert body["estimated_cost"]["unit_rates"]["tts_and_public_api_krw"] == 0.0
 
     # 전체 / refuse / 119 / slow 필터 검증
     assert client.get("/api/v1/admin/sessions?filter=all").json()["count"] == 2

@@ -350,6 +350,7 @@ def find_nearby_facilities_endpoint(
 
 @router.post("/voice/transcribe")
 async def transcribe_voice_endpoint(
+    request: Request,
     file: UploadFile = File(..., description="Push-to-Talk 녹음 오디오 파일 (m4a, wav, webm, mp3 등, 최대 10MB)"),
     language: str = Form(default="ko", description="음성 언어 코드 (기본 ko)"),
 ) -> dict[str, Any]:
@@ -361,7 +362,7 @@ async def transcribe_voice_endpoint(
 
     audio_bytes = await file.read()
     try:
-        return transcribe_audio_bytes(
+        result = transcribe_audio_bytes(
             audio_bytes,
             filename=file.filename,
             content_type=file.content_type,
@@ -370,9 +371,22 @@ async def transcribe_voice_endpoint(
     except VoiceTranscriptionError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
 
+    # 16kHz 32kbps 압축 기준(~4KB/s) 추정 초수 및 모델 단가로 비용 집계 (원본 오디오 미저장)
+    est_seconds = max(1.0, round(len(audio_bytes) / 4000.0, 1))
+    model_used = str(result.get("model") or "gpt-4o-mini-transcribe")
+    per_sec_usd = 0.0001 if "whisper" in model_used.lower() else 0.00005
+    _get_store(request).record_media_usage(
+        event_type="voice_stt",
+        model=model_used,
+        units=est_seconds,
+        usd_cost=est_seconds * per_sec_usd,
+    )
+    return result
+
 
 @router.post("/vision/analyze")
 async def analyze_vision_endpoint(
+    request: Request,
     file: UploadFile = File(..., description="스냅샷 사진 파일 (jpg, png, webp, 최대 10MB)"),
     note: str = Form(default="", description="사용자가 함께 적은 증상·상황 메모 (선택)"),
 ) -> dict[str, Any]:
@@ -384,7 +398,7 @@ async def analyze_vision_endpoint(
 
     image_bytes = await file.read()
     try:
-        return analyze_snapshot_image(
+        result = analyze_snapshot_image(
             image_bytes,
             filename=file.filename,
             content_type=file.content_type,
@@ -392,3 +406,14 @@ async def analyze_vision_endpoint(
         )
     except VisionAnalysisError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+
+    model_used = str(result.get("model") or "gpt-6-luna")
+    # gpt-6-luna detail="low" (~650 in + ~300 out ≈ $0.00024)
+    photo_usd = 0.00024
+    _get_store(request).record_media_usage(
+        event_type="vision",
+        model=model_used,
+        units=1.0,
+        usd_cost=photo_usd,
+    )
+    return result

@@ -7,6 +7,7 @@ class AdminOverviewData {
     required this.systemHealth,
     required this.knowledgeSummary,
     required this.stats,
+    this.estimatedCost = const {},
     required this.recentRefuseSessions,
     required this.recent119Sessions,
   });
@@ -16,6 +17,7 @@ class AdminOverviewData {
   final Map<String, dynamic> systemHealth;
   final Map<String, dynamic> knowledgeSummary;
   final Map<String, dynamic> stats;
+  final Map<String, dynamic> estimatedCost;
   final List<Map<String, dynamic>> recentRefuseSessions;
   final List<Map<String, dynamic>> recent119Sessions;
 
@@ -31,6 +33,7 @@ class AdminOverviewData {
       systemHealth: (json['system_health'] as Map<String, dynamic>?) ?? const {},
       knowledgeSummary: (json['knowledge_summary'] as Map<String, dynamic>?) ?? const {},
       stats: (json['stats'] as Map<String, dynamic>?) ?? const {},
+      estimatedCost: (json['estimated_cost'] as Map<String, dynamic>?) ?? const {},
       recentRefuseSessions: mapList(json['recent_refuse_sessions']),
       recent119Sessions: mapList(json['recent_119_sessions']),
     );

@@ -94,6 +94,7 @@ def admin_overview_endpoint(request: Request) -> dict[str, Any]:
             "red_flag_count": len(protocols_data.get("red_flag_rules", [])),
         },
         "stats": stats,
+        "estimated_cost": store.get_estimated_cost_summary(),
         "recent_refuse_sessions": [
             {
                 "session_id": s["session_id"],

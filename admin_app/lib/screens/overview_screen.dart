@@ -84,6 +84,7 @@ class _OverviewScreenState extends State<OverviewScreen> {
 
     final data = _data!;
     final stats = data.stats;
+    final cost = data.estimatedCost;
     final kn = data.knowledgeSummary;
     final health = data.systemHealth;
     final routeCounts = (stats['route_counts'] as Map<String, dynamic>?) ?? const {};
@@ -173,9 +174,24 @@ class _OverviewScreenState extends State<OverviewScreen> {
                 accent: AdminTokens.purpleAccent,
                 bg: AdminTokens.purpleSoft,
               ),
+              _KpiCard(
+                title: '누적 추정 API 비용',
+                value: '₩${cost['total_krw'] ?? 0}',
+                subtitle:
+                    '\$${(cost['total_usd'] is num ? (cost['total_usd'] as num).toDouble() : 0.0).toStringAsFixed(4)} · 턴당 평균 ₩${cost['avg_per_turn_krw'] ?? 0}',
+                icon: Icons.payments_outlined,
+                accent: AdminTokens.safeTeal,
+                bg: AdminTokens.safeTealSoft,
+              ),
             ],
           ),
           const SizedBox(height: 18),
+
+          // 멀티모달 추정 비용 상세 분석 카드
+          if (cost.isNotEmpty) ...[
+            _buildCostBreakdownCard(cost),
+            const SizedBox(height: 18),
+          ],
 
           // 경로 분포 & 시스템 헬스 2열 배치 (좁은 화면은 자동 세로 스택)
           LayoutBuilder(
@@ -244,6 +260,105 @@ class _OverviewScreenState extends State<OverviewScreen> {
             },
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildCostBreakdownCard(Map<String, dynamic> cost) {
+    final bd = (cost['breakdown'] as Map<String, dynamic>?) ?? const {};
+    final rates = (cost['unit_rates'] as Map<String, dynamic>?) ?? const {};
+
+    Widget costChip(String label, String detail, Color fg, Color bg) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          color: bg,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              label,
+              style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: fg),
+            ),
+            const SizedBox(height: 3),
+            Text(
+              detail,
+              style: const TextStyle(fontSize: 12, color: AdminTokens.textPrimary, fontWeight: FontWeight.w600),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Card(
+      key: const ValueKey('admin_cost_breakdown_card'),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.savings_outlined, size: 18, color: AdminTokens.safeTeal),
+                const SizedBox(width: 7),
+                const Expanded(
+                  child: Text(
+                    '멀티모달 API 추정 비용 분석 (ADR-15 최적화 기준)',
+                    style: TextStyle(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w700,
+                      color: AdminTokens.textPrimary,
+                    ),
+                  ),
+                ),
+                Text(
+                  '기준 환율 ₩${cost['exchange_rate_krw'] ?? 1450}/\$',
+                  style: const TextStyle(fontSize: 11, color: AdminTokens.textMuted),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              children: [
+                costChip(
+                  'RAG 텍스트 (${bd['rag_turns'] ?? 0}턴)',
+                  '₩${bd['rag_krw'] ?? 0} (\$${bd['rag_usd'] ?? 0})',
+                  AdminTokens.brandBlue,
+                  AdminTokens.brandBlueSoft,
+                ),
+                costChip(
+                  '스냅샷 사진 (${bd['vision_calls'] ?? 0}장)',
+                  '₩${bd['vision_krw'] ?? 0} (\$${bd['vision_usd'] ?? 0})',
+                  AdminTokens.purpleAccent,
+                  AdminTokens.purpleSoft,
+                ),
+                costChip(
+                  '음성 STT (${bd['voice_calls'] ?? 0}회 · ${bd['voice_seconds'] ?? 0}초)',
+                  '₩${bd['voice_krw'] ?? 0} (\$${bd['voice_usd'] ?? 0})',
+                  AdminTokens.urgentAmber,
+                  AdminTokens.urgentAmberSoft,
+                ),
+                costChip(
+                  '무료 경로 절감 (${bd['zero_cost_turns'] ?? 0}턴 + TTS·공공API)',
+                  '₩0 (OOD · 되묻기 · 온디바이스 TTS)',
+                  AdminTokens.safeTeal,
+                  AdminTokens.safeTealSoft,
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Text(
+              '단가 기준: 음성 STT 약 ${rates['voice_per_sec_krw'] ?? 0.07}원/초 · '
+              '사진 Visual Triage(detail=low) 약 ${rates['vision_per_photo_krw'] ?? 0.35}원/장 · '
+              'RAG 1턴 약 ${rates['rag_per_turn_krw'] ?? 0.75}원 · 한국어 TTS·응급실/AED·지도 0원',
+              style: const TextStyle(fontSize: 11.5, color: AdminTokens.textMuted),
+            ),
+          ],
+        ),
       ),
     );
   }
