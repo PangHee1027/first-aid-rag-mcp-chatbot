@@ -2,7 +2,7 @@
 
 질병관리청 **2025년 한국 심폐소생술 가이드라인** 및 **국가건강정보포털 공식 자료 25종(1,176청크)**과 **정형 119 응급 프로토콜(25종 · 레드플래그 11종)**을 결합해, 환각을 최소화하고 근거 기반으로 응급처치를 안내하는 **LangGraph + MCP + FastAPI + Streamlit** 질의응답 시스템입니다.
 
-> **핵심 지표:** 공식 원천 문서 **25종** · ChromaDB **1,176청크** (`text-embedding-3-large`) + 한국어 BM25/RRF 하이브리드 · `gpt-6-luna` (`reasoning_effort="none"`) · 정형 프로토콜 **25종** / 119 레드플래그 **11종** · MCP **Tool 6종 / Resource 4종** · **Flutter 모바일 앱(Android·Web, 지도·Push-to-Talk 음성 STT/TTS·스냅샷 사진 Visual Triage)** · `pytest` **113/113 통과(100%)** · 25종 전수 Golden QA **Hit@5 1.000 · MRR 0.935** · **36문항 E2E 36/36(100%, 2.73초)** · **24문항 실전 스트레스 24/24(100%, LLM Judge 4.44/5.0)** · **비유적 OOD 20문항 20/20(100%, 오차단 0건)** · **119 배너 선표시 0.02초**
+> **핵심 지표:** 공식 원천 문서 **25종** · ChromaDB **1,176청크** (`text-embedding-3-large`) + 한국어 BM25/RRF 하이브리드 · `gpt-6-luna` (`reasoning_effort="none"`) · 정형 프로토콜 **25종** / 119 레드플래그 **12종** · MCP **Tool 6종 / Resource 4종** · **Flutter 사용자 앱(`mobile/`) + Flutter 관리자 콘솔(`admin_app/`)** · `pytest` **118/118 통과(100%)** · 25종 전수 Golden QA **Hit@5 1.000 · MRR 0.935** · **36문항 E2E 36/36(100%, 2.73초)** · **24문항 실전 스트레스 24/24(100%, LLM Judge 4.44/5.0)** · **비유적 OOD 20문항 20/20(100%, 오차단 0건)** · **119 배너 선표시 0.02초**
 
 ---
 
@@ -45,7 +45,7 @@
 | **절대 금기사항 경고** | 경련 환자 억제 금지, 화상 물집 터뜨리기 금지, 의식 없는 환자 수분 금지 등 금기 행동을 별도 경고 |
 | **MCP 서버 연동 (인프로세스 / `stdio`)** | Tool **6종**(`search_documents`, `get_document_metadata`, `check_red_flags`, `get_emergency_protocol`, **`find_emergency_rooms`**, **`find_nearby_aed`**) · Resource 4종 + 외부 클라이언트 설정 예시 제공 |
 | **FastAPI + SSE 119 선표시·SQLite 영속 세션·멀티모달(음성·사진)** | `/api/v1/chat`, `/chat/stream`(0.02초 119 선표시 `triage` → 실시간 `token`), **`/voice/transcribe`(인메모리 Push-to-Talk 한국어 STT)**, **`/vision/analyze`(인메모리 스냅샷 사진 Visual Triage)**, `/facilities/er`·`/aed`·`/nearby`, SQLite 영속 멀티턴 세션, `X-Request-ID`, Docker/GitHub Actions CI |
-| **Flutter 모바일 앱 (Android · Web) + Streamlit 웹 UI** | Figma 1:1 3탭 모바일 앱(`AI 상담` · `119 홈` · `응급실·AED` 실제 OpenStreetMap 지도·마커 클릭 카드 · **Push-to-Talk 음성 STT/TTS · 스냅샷 사진 촬영/앨범 Visual Triage** · 세로 고정) + Streamlit 웹 UI 및 `scripts/chat_cli.py` |
+| **Flutter 모바일 앱 (Android · Web) + 관리자 콘솔(`admin_app/`)** | 사용자 앱(`mobile/`: AI 상담 · 119 홈 · 응급실/AED 지도 · 음성 STT/TTS · 사진 Visual Triage) + **관리자 콘솔(`admin_app/`: 운영 KPI · SQLite 세션/트레이스 이상치 모니터 · Triage/RAG 디버거 · 지식/평가 센터)** |
 
 ---
 
@@ -224,6 +224,7 @@ python scripts/run_rag_mcp_demo.py --mode mcp-check
 | `GET` | `/api/v1/facilities/er` · `/aed` · `/nearby` | GPS(`lat`/`lon`) 최단거리순 또는 시·도별 응급실(실시간 병상 결합)·AED 통합 조회 (MCP Tool 연계) |
 | `POST` | `/api/v1/voice/transcribe` | Push-to-Talk 녹음 오디오를 디스크 저장 없이 인메모리로 한국어 텍스트 변환(`gpt-4o-mini-transcribe` / `whisper-1`) |
 | `POST` | `/api/v1/vision/analyze` | 스냅샷 사진을 디스크 저장 없이 인메모리로 Visual Triage 분석(객관적 관찰 소견·비의료 사진 차단·공식 RAG 질의 생성) |
+| `GET / POST / DELETE` | `/api/v1/admin/*` | 운영자 콘솔 전용 API (`overview`, `sessions` 이상치 필터, `debug/inspect` Triage·검색 해부, `evaluations`, `knowledge`, `X-Admin-Key` 선택 보호) |
 | `GET` | `/api/v1/metrics` | 누적 요청 수, 영속성 모드, 119 경보 건수, 경로 분포, 평균 응답 시간 |
 
 ---
@@ -232,9 +233,9 @@ python scripts/run_rag_mcp_demo.py --mode mcp-check
 
 | 검증 항목 | 실행 명령 | 결과 |
 |---|---|---|
-| **전체 단위·통합·API·SSE·음성·사진·비유 OOD 테스트** | `pytest tests -v` | **113 / 113 PASS (100%)** |
+| **전체 단위·통합·API·SSE·멀티모달·Admin 테스트** | `pytest tests -v` | **118 / 118 PASS (100%)** |
 | **비유적 OOD + 일상 배경 실제 응급 실측 (20문항)** | `python scripts/run_figurative_ood_eval.py` | **20 / 20 PASS (100.0% · 오차단 0건)** |
-| **Flutter 모바일 정적 분석 · 위젯 테스트** | `cd mobile && flutter analyze && flutter test` | **0 issues · 4 / 4 PASS (스플래시·지도·음성·사진 Visual Triage)** |
+| **Flutter 사용자 앱 · 관리자 콘솔 분석/테스트** | `flutter analyze && flutter test` (`mobile/`, `admin_app/`) | **0 issues · 사용자 앱 4/4 PASS · 관리자 앱 PASS** |
 | **Golden QA 검색 평가 (27문항 · 25종 전수)** | `python -m src.evaluation.run_eval` | **Hit@5 · Recall@5 = 1.000 · Hit@3 = 0.963 · MRR = 0.935** |
 | **36문항 확장 실측 E2E 평가 (`gpt-6-luna`)** | `python scripts/run_e2e_eval.py` | **36 / 36 PASS (100.0%) · 평균 2.73s** |
 | **24문항 실전 스트레스 + LLM-as-a-Judge** | `python scripts/run_stress_eval.py` | **24 / 24 PASS (100.0%) · Judge 4.44 / 5.0 (triage 4.75)** |

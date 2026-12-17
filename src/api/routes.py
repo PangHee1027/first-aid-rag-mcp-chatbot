@@ -118,6 +118,11 @@ def _execute_chat(
         emergency_level=response.emergency_level,
         call_119=response.call_119,
         latency_ms=response.latency_ms,
+        red_flags=response.red_flags,
+        detected_situations=response.detected_situations,
+        trace_steps=response.trace_steps,
+        citations_count=len(response.citations),
+        is_refused=response.is_refused,
     )
     return response
 

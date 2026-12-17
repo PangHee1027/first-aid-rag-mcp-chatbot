@@ -159,3 +159,150 @@ def test_fastapi_vision_analyze_endpoint(monkeypatch: pytest.MonkeyPatch) -> Non
     assert body["is_medical_relevant"] is True
     assert body["suspected_category"] == "bites_stings"
     assert body["stored_on_disk"] is False
+
+
+def test_standalone_new_topic_does_not_leak_previous_turn_context() -> None:
+    """직전 턴(벌 쏘임·호흡곤란 경고) 이후 완전히 다른 주제(손등 화상) 질문 시 이전 맥락이 프롬프트에 섞이지 않아야 한다."""
+    from src.rag.graph import run_qa_graph
+    from src.rag.mcp_client import MCPClientWrapper, MCPToolResult
+    from src.rag.schemas import UserQuery
+
+    captured_prompts: list[str] = []
+
+    class _BurnStubMCP(MCPClientWrapper):
+        def __init__(self) -> None:
+            super().__init__()
+
+        def call_tool(self, tool_name: str, arguments=None) -> MCPToolResult:
+            _ = (tool_name, arguments)
+            return MCPToolResult(
+                success=True,
+                source="mcp",
+                data={
+                    "chunks": [
+                        {
+                            "chunk_id": "EXT-03_0001",
+                            "text": "화상 부위는 흐르는 찬물로 20분 이상 식히고 물집은 터뜨리지 않습니다.",
+                            "doc_name": "화상",
+                            "source_type": "external",
+                            "page": "응급처치",
+                            "score": 0.72,
+                            "metadata": {"lexical_overlap": 0.35, "rrf_score": 0.04},
+                        }
+                    ]
+                },
+                message="ok",
+            )
+
+    class _CapturingLLM:
+        def complete(self, system_prompt: str, user_prompt: str) -> str:
+            _ = system_prompt
+            captured_prompts.append(user_prompt)
+            return "손등 화상은 흐르는 찬물로 20분 이상 식히고 물집은 터뜨리지 마세요. [출처 1] 화상"
+
+    previous_history = [
+        {
+            "role": "user",
+            "content": "벌에 쏘이고 눈꺼풀이 부었어요 어떻게 해야해?",
+        },
+        {
+            "role": "assistant",
+            "content": "### 즉시 확인 / 119 신고 기준\n호흡곤란, 목이 막히는 느낌이나 목 부종이 있으면 즉시 119에 신고하세요.",
+            "route_taken": "rag",
+        },
+    ]
+
+    resp = run_qa_graph(
+        UserQuery(
+            question="손등과 손가락에 물집이 생기고 피부가 벗겨진 화상을 입었을 때의 공식 응급처치 방법은 무엇인가요?",
+            chat_history=previous_history,
+            patient_context={
+                "notes": "눈앞 관찰: 호흡곤란 · 목 부종",
+                "visual_observation": "손등과 손가락 일부에 붉고 번들거리는 피부 손상과 물집이 보입니다.",
+            },
+        ),
+        llm_client=_CapturingLLM(),
+        mcp_client=_BurnStubMCP(),
+        enable_llm_grading=True,
+    )
+
+    assert resp.route_taken == "rag"
+    assert resp.call_119 is False
+    assert len(captured_prompts) == 1
+    assert "[최근 대화 맥락" not in captured_prompts[0]
+    assert "목 부종" not in captured_prompts[0]
+    assert "벌에 쏘이고" not in captured_prompts[0]
+    assert "눈꺼풀" not in captured_prompts[0]
+    assert "손등과 손가락 일부에" in captured_prompts[0]
+
+
+def test_respiratory_worsening_after_allergy_merges_context_without_cpr_false_banner() -> None:
+    """땅콩 알레르기 대화 중 '점점 숨 쉬기 힘들어하는거 같아' 보고 시 CPR 오배너 없이 맥락을 유지하고 급성 호흡곤란(RF-12)+아나필락시스로 응답해야 한다."""
+    from src.rag.graph import run_qa_graph
+    from src.rag.mcp_client import MCPClientWrapper, MCPToolResult
+    from src.rag.schemas import UserQuery
+    from src.services.protocol_lookup import assess_triage
+
+    # 1) 단독 '점점 숨 쉬기 힘들어하는거 같아'가 심정지(RF-01 가슴압박)가 아닌 RF-12로 분류되는지 검증
+    solo = assess_triage("점점 숨 쉬기 힘들어하는거 같아")
+    assert solo.call_119 is True
+    rf_ids = [rf.rule_id for rf in solo.red_flags]
+    assert "RF-12" in rf_ids
+    assert "RF-01" not in rf_ids
+
+    # 2) 땅콩 알레르기 직전 턴 뒤 '점점 숨 쉬기 힘들어하는거 같아' -> followup_merge로 아나필락시스 맥락 유지 검증
+    class _AnaphylaxisStubMCP(MCPClientWrapper):
+        def __init__(self) -> None:
+            super().__init__()
+
+        def call_tool(self, tool_name: str, arguments=None) -> MCPToolResult:
+            _ = (tool_name, arguments)
+            return MCPToolResult(
+                success=True,
+                source="mcp",
+                data={
+                    "chunks": [
+                        {
+                            "chunk_id": "EXT-22_0003",
+                            "text": "아나필락시스로 호흡곤란이 생기면 즉시 119에 신고하고 처방된 에피네프린 자가주사기를 사용합니다.",
+                            "doc_name": "아나필락시스",
+                            "source_type": "external",
+                            "page": "응급처치",
+                            "score": 0.78,
+                            "metadata": {"lexical_overlap": 0.30, "rrf_score": 0.04},
+                        }
+                    ]
+                },
+                message="ok",
+            )
+
+    class _StubLLM:
+        def complete(self, system_prompt: str, user_prompt: str) -> str:
+            _ = (system_prompt, user_prompt)
+            return "즉시 119에 신고하고 에피네프린 자가주사기 사용을 도우세요. [출처 1] 아나필락시스"
+
+    history = [
+        {
+            "role": "user",
+            "content": "샌드위치를 먹고 저상태가 되었어, 들어보니까 땅콩 알레르기가 있다는거 같아",
+        },
+        {
+            "role": "assistant",
+            "content": "땅콩 알레르기 반응이 의심됩니다. 즉시 119 신고를 준비하세요.",
+            "route_taken": "rag",
+        },
+    ]
+
+    resp = run_qa_graph(
+        UserQuery(question="점점 숨 쉬기 힘들어하는거 같아", chat_history=history),
+        llm_client=_StubLLM(),
+        mcp_client=_AnaphylaxisStubMCP(),
+        enable_llm_grading=True,
+    )
+    assert resp.route_taken == "rag"
+    assert resp.is_refused is False
+    assert resp.call_119 is True
+    assert "anaphylaxis" in resp.detected_situations
+    assert not any("가슴압박(성인 약 5cm" in rf for rf in resp.red_flags)
+
+

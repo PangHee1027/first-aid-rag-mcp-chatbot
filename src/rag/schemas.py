@@ -134,6 +134,7 @@ class GraphState(BaseModel):
     chat_history: list[dict[str, str]] = Field(default_factory=list)
 
     # 트리아지·진입 분기 상태
+    multiturn_mode: str = "standalone"  # standalone | clarify_merge | followup_merge | escalation_merge
     is_ood: bool = False
     ood_reason: str | None = None
     emergency_level: EmergencyLevel = "standard"

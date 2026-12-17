@@ -14,6 +14,7 @@ adb connect <폰IP>:<포트>
 param(
     [ValidateSet("apk", "run")]
     [string]$Mode = "apk",
+    [string]$AppDir = "mobile",
     [string]$ApiBaseUrl = "",
     [string]$DeviceId = "",
     [string]$DriveLetter = "X:"
@@ -38,7 +39,7 @@ Write-Host ">>> FastAPI API_BASE_URL = $ApiBaseUrl" -ForegroundColor Cyan
 
 subst $DriveLetter $ProjectRoot
 try {
-    Push-Location "$DriveLetter\mobile"
+    Push-Location "$DriveLetter\$AppDir"
     if ($Mode -eq "apk") {
         flutter build apk --release --dart-define="API_BASE_URL=$ApiBaseUrl"
     } else {

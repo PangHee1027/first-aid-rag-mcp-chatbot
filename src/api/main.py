@@ -16,6 +16,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from config.settings import get_settings
+from src.api.admin_routes import admin_router
 from src.api.routes import router as v1_router
 from src.mcp_server.tools import get_cached_retriever
 from src.services.protocol_lookup import load_emergency_protocols
@@ -115,6 +116,7 @@ def create_app() -> FastAPI:
         )
 
     app.include_router(v1_router)
+    app.include_router(admin_router)
     return app
 
 

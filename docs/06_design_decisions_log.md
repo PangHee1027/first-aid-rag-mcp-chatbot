@@ -457,3 +457,78 @@
   - 라이브 `gpt-6-luna` Vision 스모크 테스트: `app_logo.png`를 **2.78s** 만에 정확히 인식하고 `is_medical_relevant=False (non_medical)` 차단 확인.
   - `flutter analyze`: **0 issues** · `flutter test`: **4 / 4 PASS** (스플래시, 지도 마커, Push-to-Talk 음성 STT/TTS, 스냅샷 사진 Visual Triage→RAG 스트리밍 테스트).
   - Android Release APK 무선 설치(`am start`, 세로 고정 유지) 및 Flutter Web 릴리즈 빌드 완료.
+
+---
+
+### ADR-27. Android 실기기 무선 테스트 피드백 반영 — 스플래시 로고·실제 지도 마커·초기 배율·세로 고정 및 배포 안정화
+- **고민 (실기기 설치 후 직접 사용 테스트에서 도출된 개선점):**
+  1. 앱 진입 시 로고와 짧은 초기 로딩 화면이 없어 전환이 다소 갑작스러움.
+  2. `응급실·AED` 탭이 모의 핀 배치 상태여서 실제 지도를 보며 내 주변 시설을 직관적으로 찾기 어렵고, 지도 위 점을 눌러도 해당 시설 상세 정보가 바로 뜨지 않음. 초기 지도 배율도 내 주변 골목·건물 단위가 잘 보이도록 더 확대할 필요 있음.
+  3. Windows 비-ASCII 작업 경로(`응급처치_챗봇`)에서 Flutter Android Release 빌드 시 `gen_snapshot.exe` 오류가 발생했고, 무선 설치 후 `adb shell monkey`로 앱을 실행하자 휴대폰 시스템의 자동 회전 설정이 꺼지는 부작용이 발생.
+  4. 루트 `.gitignore`의 `models/` 규칙이 `mobile/lib/models/models.dart`까지 의도치 않게 무시하는 문제를 푸시 검토 중 발견.
+- **설계 결정 (`mobile/`, `scripts/run_android_wireless.ps1`, `.gitignore`):**
+  1. **앱 로고 & 1.3초 스플래시 화면:** 적십자 + 심전도 파형 커스텀 로고(`mobile/assets/images/app_logo.png`, Android `mipmap-*`·Web 아이콘 일괄 적용)와 `SplashScreen` 추가.
+  2. **실제 OpenStreetMap 인터랙티브 지도 (`flutter_map` + `latlong2`):** 응급실(빨간 십자) / AED(청록 번개) 마커 클릭 시 선택 시설 상세 카드(`selected_pin_card`) 표시 및 하단 리스트 양방향 동기화, 초기 배율을 내 주변 중심으로 상향(응급실 `15.2~15.4`, AED `16.8`, 선택 포커스 `15.8 / 17.2`).
+  3. **세로 모드 강제 고정 & 안전한 무선 배포:** `AndroidManifest.xml` (`android:screenOrientation="portrait"`) + `SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp])`로 시스템 자동 회전 ON 상태에서도 앱은 항상 세로 고정. 무선 실행은 `monkey`를 전면 금지하고 `adb shell am start -n com.firstaid.first_aid_mobile/.MainActivity`만 사용. Windows 한글 경로 빌드는 `scripts/run_android_wireless.ps1`(`subst X:` ASCII 가상 드라이브 매핑)으로 해결.
+  4. **저장소 무결성 보정:** `.gitignore`의 `models/`를 루트 전용 `/models/`로 한정해 `mobile/lib/models/models.dart`를 정상 버전 관리.
+
+---
+
+### ADR-28. 실기기 사진 연속 테스트에서 발견한 '세션 교차 오염' 버그 해결 (`standalone` 주제 격리)
+- **고민 (실기기 사진 테스트 발견 사례):**
+  - **테스트 1 (벌 쏘임 + 양쪽 눈꺼풀 부종 사진):** `4.0s` 시각 관찰 + *"사진만으로 호흡이나 전신 증상은 확인할 수 없습니다"* 안전 경계 + **아나필락시스 119 레드플래그 & 공식 RAG**까지 완벽 동작.
+  - **테스트 2 (같은 세션에서 20분 뒤 '손등 화상·물집 벗겨짐' 사진만 단독 전송):** 시각 관찰 카드는 손등 피부 손상·물집을 정확히 판독했으나, 본문 첫 줄에 **"현재 호흡곤란과 목 부종이 관찰되므로 즉시 119에 신고하세요."**라는 엉뚱한 증상이 출력됨.
+  - **근본 원인 추적 (FastAPI 로그 + SQLite 세션 검증):** `_resolve_multiturn_query()`는 이미 새 주제(`화상`)를 `merge_mode="standalone"`으로 정상 분류했으나, `GraphState`에 `multiturn_mode`가 저장되지 않아 `_build_extra_prompt_context()`가 **이전 벌 쏘임 턴의 `[최근 대화 맥락]`(AI가 설명했던 "호흡곤란, 목 부종" 경고 기준)과 이전 사건의 `01-A` 관찰 메모(`notes`)를 새 주제 프롬프트에 그대로 주입**하고 있었음.
+- **설계 결정 (`src/rag/schemas.py`, `src/rag/graph.py`, `tests/test_vision_triage.py`):**
+  1. **`GraphState.multiturn_mode` 명시적 저장:** `normalize_query_node`의 판정 결과(`standalone` | `clarify_merge` | `followup_merge` | `escalation_merge`)를 상태에 보존.
+  2. **새 주제(`standalone`) 전환 시 이전 맥락 완전 차단:** `multiturn_mode == "standalone"`이면 이전 턴의 `[최근 대화 맥락]`을 프롬프트에 일절 주입하지 않으며, 이미 이전 대화가 있는 상태에서 새 주제로 전환된 경우 `patient_context['notes']`(이전 사건 `01-A` 눈앞 관찰 메모)도 제외해 현재 사진의 `visual_observation`만 깨끗하게 반영.
+  3. **후속 질문 환각 방지 가드:** 실제 후속 턴(`followup_merge` 등)으로 맥락을 이어갈 때도 *"이전 AI 응답의 119 신고 기준/주의사항을 환자에게 이미 발생한 증상으로 착각하지 말고, 사용자가 직접 보고한 증상만 사실로 간주하라"*는 지시를 명시.
+- **검증 결과:**
+  - `tests/test_vision_triage.py`에 **벌 쏘임 턴 → 손등 화상 턴 전환 시 `목 부종`·`벌에 쏘이고`·`눈꺼풀` 비오염 회귀 테스트** 추가.
+  - `pytest tests -q`: **114 / 114 PASS (100%)** 및 라이브 FastAPI 서버 재시작 반영 완료.
+
+---
+
+### ADR-29. 실기기 멀티턴 아나필락시스 테스트에서 발견한 3가지 임상 안전 결함 수정 (`RF-12` 분리 · 악화 후속 병합 · 알레르기 트리거 보강)
+- **고민 (실기기 3턴 연속 테스트 `flutter_1797486879166` + 서버 로그 비교 분석):**
+  - **Turn 1 (눈꺼풀 부종 사진 단독 전송):** Visual Triage가 생성한 질의에 `눈꺼풀이 붓`, `입술·목 부종`이 있었으나 `PROTO-ANAPHYLAXIS` 키워드에 `눈꺼풀 부종`/`목 부종`이 빠져 `refuse` 발생.
+  - **Turn 2 (`"샌드위치를 먹고 저상태가 되었어, 들어보니까 땅콩 알레르기가 있다는거 같아"`):** `땅콩 알레르기`가 정형 프로토콜에 매칭되지 않아 `아나필락시스 (개요)` 청크 1건만 사용되며 *"구체적인 현장 처치 방법이 제시되어 있지 않습니다"* 출력.
+  - **Turn 3 (`"점점 숨 쉬기 힘들어하는거 같아"` — 가장 치명적인 임상 결함 2건 동시 발생):**
+    1. **살아있는 호흡곤란 환자에게 심정지 CPR 오배너 출력:** `RF-01 (심정지·무호흡)`의 `triggers`에 `"쉬기 힘들"`이 혼입되어 있어, 의식이 있는 호흡곤란 환자에게 **"즉시 가슴압박(5cm, 분당 100~120회)을 시작하세요"**가 표시됨.
+    2. **멀티턴 악화 맥락 단절 → `refuse`:** 서버 로그에서 `query_len=17`로 확인된 것처럼 `"점점 숨 쉬기 힘들어하는거 같아"`가 직전 땅콩 알레르기 턴과 병합되지 못하고 `standalone`으로 떨어져 최종 근거 부족 거절(`refuse`) 발생.
+- **설계 결정 (`data/raw/internal/emergency_protocols.json`, `src/rag/graph.py`, `src/services/vision_analyzer.py`):**
+  1. **레드플래그 임상 분리 (`RF-01` 정제 + `RF-12` 신설, 총 12종):**
+     - `RF-01`은 **무호흡·심정지·맥박 없음**에만 한정해 불필요한 가슴압박(CPR) 오배너를 원천 차단.
+     - **`RF-12 (급성 호흡곤란·기도 부종·흡입 손상)`** 신설(`쉬기 힘들`, `호흡곤란`, `숨이 차`, `연기 흡입` 등): **즉시 119 신고 + 숨쉬기 편한 자세 + 처방 응급약(에피네프린·흡입기) 지원**을 최우선 안내하고, 반응·정상 호흡 소실 시에만 CPR 전환 안내.
+  2. **진행성 증상 악화 멀티턴 병합 (`_SYMPTOM_WORSENING_FOLLOWUP_CUES`):**
+     - `_resolve_multiturn_query()`에서 직전이 유효한 응급 턴이고 현재 발화가 `"점점"`, `"숨 쉬기 힘들"`, `"더 부어"`, `"악화"` 등 진행성 악화 보고라면(`RF-12`가 탐지되더라도!) CPR로 강제 전환하지 않고 직전 맥락과 `followup_merge` 병합.
+  3. **아나필락시스 프로토콜·Vision 질의 보강:**
+     - `PROTO-ANAPHYLAXIS` 및 `RF-06`에 `눈꺼풀이 붓`, `눈꺼풀 부종`, `얼굴 부종`, `목 부종`, `입술 부종`, `땅콩 알레르기`, `음식 알레르기`, `알레르기 반응` 추가.
+     - `VISION_TRIAGE_SYSTEM_PROMPT`가 `rag_query` 작성 시 대표 공식 키워드(화상·물집, 알레르기 반응·아나필락시스·부종 등)를 자연스럽게 포함하도록 지침 강화.
+- **검증 결과:**
+  - `pytest tests -q`: **115 / 115 PASS (100%, 4.91s)** (`test_respiratory_worsening_after_allergy_merges_context_without_cpr_false_banner` 회귀 테스트 추가).
+  - 라이브 `gpt-6-luna` + ChromaDB 동일 3턴 재현 검증: **Turn 1·2·3 전원 `route=rag`, `119=True`, `sits=['anaphylaxis']`, `cites=3`, 심정지 CPR 오배너 0건** 확인.
+
+---
+
+### ADR-30. Flutter 관리자·의료 QA 운영 콘솔(`admin_app/`) 및 FastAPI `/api/v1/admin/*` API 분리 구축
+- **고민:**
+  - 실기기 멀티턴·사진 테스트 중 발생한 세션 교차 오염(`ADR-28`), 호흡곤란 CPR 오배너 및 맥락 단절(`ADR-29`)을 진단하려면 매번 터미널에서 FastAPI 로그와 SQLite 세션을 직접 조회해야 하는 운영 비효율이 드러남.
+  - 환자·목격자용 Flutter 모바일 앱(`mobile/`)에 디버그·로그 기능을 섞으면 응급 화면이 복잡해지고 보안·접근 권한 경계가 무너짐.
+- **설계 결정 (`src/api/admin_routes.py`, `src/services/session_store.py`, `admin_app/`):**
+  1. **클라이언트 역할 이원화 (동일 Flutter/Dart 스택 통일):**
+     - `mobile/`: 환자·목격자용 응급 대응 모바일 앱 (`AI 상담 · 119 홈 · 응급실·AED`).
+     - `admin_app/`: 운영자·의료 QA용 Flutter 반응형 콘솔(데스크톱 다크 네이비 사이드바 / 모바일 하단 탭 자동 전환).
+  2. **FastAPI `/api/v1/admin/*` 운영 API 및 풍부한 턴 텔레메트리:**
+     - `SessionStore`에 턴별 `red_flags`, `detected_situations`, `trace_steps`, `citations_count`, `is_refused`를 영속 기록하고, `list_sessions(filter=all|refuse|119|slow)` 및 전체 SQLite 집계 `get_aggregated_stats()` 제공.
+     - `/overview`, `/sessions`, `DELETE /sessions`, `/debug/inspect`(세션 비오염 Triage+ChromaDB/BM25 실시간 해부), `/evaluations`(Golden QA·E2E·스트레스·비유 OOD 통합), `/knowledge`(문서 25종·프로토콜 25종·레드플래그 12종) 신설.
+     - `ADMIN_API_KEY` 설정 시 `X-Admin-Key` 헤더 인증 강제 + `ADR-15` Zero-Retention 원칙에 따라 사진·음성 원본은 관리자 콘솔에도 절대 저장·노출하지 않음.
+  3. **관리자 콘솔 4개 화면 구현:**
+     - `운영 현황` (KPI·경로 분포·외부 API 헬스·최근 `refuse`/119 바로가기)
+     - `세션·트레이스` (`전체/거절/119/지연` 필터 + 턴별 파이프라인 트레이스·세션 삭제)
+     - `Triage 디버거` (프리셋·직접 입력 → OOD/비유 신호/레드플래그/프로토콜/Top-K 청크 유사도 즉시 해부)
+     - `지식·평가 센터` (4대 실측 평가 리포트 + 레드플래그 12종·프로토콜 25종·공식 문서 25종 검색)
+- **검증 결과:**
+  - `pytest tests -q`: **118 / 118 PASS (100%)** (`tests/test_admin_api.py` 3건 추가).
+  - `cd admin_app && flutter analyze && flutter test`: **0 issues · All tests passed** (4개 화면 전환 및 실시간 Triage 디버거 위젯 테스트 통과).
+  - Flutter Web 릴리즈 빌드 완료 및 전용 포트(`http://127.0.0.1:8081`) 독립 서빙 확인.

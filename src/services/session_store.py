@@ -164,6 +164,11 @@ class SessionStore:
         emergency_level: str,
         call_119: bool,
         latency_ms: float | None = None,
+        red_flags: list[str] | None = None,
+        detected_situations: list[str] | None = None,
+        trace_steps: list[str] | None = None,
+        citations_count: int | None = None,
+        is_refused: bool | None = None,
     ) -> SessionRecord:
         now = datetime.now(timezone.utc).isoformat()
         with self._lock:
@@ -173,17 +178,26 @@ class SessionStore:
                 self._sessions[session_id] = rec
 
             rec.turns.append({"role": "user", "content": question, "timestamp": now})
-            rec.turns.append(
-                {
-                    "role": "assistant",
-                    "content": answer,
-                    "timestamp": now,
-                    "route_taken": route_taken,
-                    "emergency_level": emergency_level,
-                    "call_119": call_119,
-                    "latency_ms": latency_ms,
-                }
-            )
+            assistant_turn: dict[str, Any] = {
+                "role": "assistant",
+                "content": answer,
+                "timestamp": now,
+                "route_taken": route_taken,
+                "emergency_level": emergency_level,
+                "call_119": call_119,
+                "latency_ms": latency_ms,
+            }
+            if red_flags is not None:
+                assistant_turn["red_flags"] = list(red_flags)
+            if detected_situations is not None:
+                assistant_turn["detected_situations"] = list(detected_situations)
+            if trace_steps is not None:
+                assistant_turn["trace_steps"] = list(trace_steps)
+            if citations_count is not None:
+                assistant_turn["citations_count"] = int(citations_count)
+            if is_refused is not None:
+                assistant_turn["is_refused"] = bool(is_refused)
+            rec.turns.append(assistant_turn)
             if len(rec.turns) > self._max_turns * 2:
                 rec.turns = rec.turns[-(self._max_turns * 2) :]
             rec.updated_at = now
@@ -230,6 +244,117 @@ class SessionStore:
                 "route_counts": dict(self._route_counts),
                 "avg_latency_ms": avg_ms,
             }
+
+    def list_sessions(
+        self,
+        *,
+        filter_mode: str = "all",
+        limit: int = 50,
+        slow_threshold_ms: float = 4000.0,
+    ) -> list[dict[str, Any]]:
+        """관리자 콘솔용으로 영속화된 세션 목록과 이상치 플래그를 최신순 반환합니다."""
+        mode = (filter_mode or "all").strip().lower()
+        with self._lock:
+            records = sorted(
+                self._sessions.values(),
+                key=lambda r: r.updated_at,
+                reverse=True,
+            )
+            results: list[dict[str, Any]] = []
+            for rec in records:
+                assistant_turns = [t for t in rec.turns if t.get("role") == "assistant"]
+                user_turns = [t for t in rec.turns if t.get("role") == "user"]
+                routes = [str(t.get("route_taken") or "unknown") for t in assistant_turns]
+                has_refuse = any(r == "refuse" for r in routes)
+                has_119 = any(bool(t.get("call_119")) for t in assistant_turns)
+                latencies = [
+                    float(t["latency_ms"])
+                    for t in assistant_turns
+                    if isinstance(t.get("latency_ms"), (int, float))
+                ]
+                max_latency = round(max(latencies), 1) if latencies else None
+                has_slow = any(ms >= slow_threshold_ms for ms in latencies)
+
+                if mode == "refuse" and not has_refuse:
+                    continue
+                if mode == "119" and not has_119:
+                    continue
+                if mode == "slow" and not has_slow:
+                    continue
+
+                results.append(
+                    {
+                        "session_id": rec.session_id,
+                        "created_at": rec.created_at,
+                        "updated_at": rec.updated_at,
+                        "patient_context": dict(rec.patient_context),
+                        "turn_pairs": len(assistant_turns),
+                        "total_messages": len(rec.turns),
+                        "has_refuse": has_refuse,
+                        "has_119": has_119,
+                        "has_slow": has_slow,
+                        "last_route": routes[-1] if routes else None,
+                        "last_user_message": str(user_turns[-1].get("content", ""))[:120]
+                        if user_turns
+                        else "",
+                        "max_latency_ms": max_latency,
+                        "turns": [dict(t) for t in rec.turns],
+                    }
+                )
+                if len(results) >= limit:
+                    break
+            return results
+
+    def get_aggregated_stats(self) -> dict[str, Any]:
+        """영속화된 전체 SQLite 세션 이력을 기준으로 누적 운영 지표를 집계합니다."""
+        with self._lock:
+            total_sessions = len(self._sessions)
+            total_turns = 0
+            call_119_turns = 0
+            refuse_turns = 0
+            route_counts: dict[str, int] = {}
+            latencies: list[float] = []
+
+            for rec in self._sessions.values():
+                for t in rec.turns:
+                    if t.get("role") != "assistant":
+                        continue
+                    total_turns += 1
+                    route = str(t.get("route_taken") or "unknown")
+                    route_counts[route] = route_counts.get(route, 0) + 1
+                    if route == "refuse":
+                        refuse_turns += 1
+                    if bool(t.get("call_119")):
+                        call_119_turns += 1
+                    if isinstance(t.get("latency_ms"), (int, float)):
+                        latencies.append(float(t["latency_ms"]))
+
+            avg_ms = round(sum(latencies) / len(latencies), 1) if latencies else 0.0
+            refuse_rate = round((refuse_turns / total_turns) * 100.0, 1) if total_turns else 0.0
+            call_119_rate = round((call_119_turns / total_turns) * 100.0, 1) if total_turns else 0.0
+            return {
+                "total_sessions": total_sessions,
+                "total_assistant_turns": total_turns,
+                "call_119_turns": call_119_turns,
+                "call_119_rate_pct": call_119_rate,
+                "refuse_turns": refuse_turns,
+                "refuse_rate_pct": refuse_rate,
+                "route_counts": route_counts,
+                "avg_latency_ms": avg_ms,
+                "persistence_mode": self.persistence_mode,
+                "db_path": str(self._db_path) if self._db_path else None,
+            }
+
+    def clear_all(self) -> int:
+        """저장된 모든 세션을 초기화하고 삭제된 세션 건수를 반환합니다."""
+        with self._lock:
+            count = len(self._sessions)
+            self._sessions.clear()
+            if self._db_path is not None:
+                with self._connect() as conn:
+                    conn.execute("DELETE FROM sessions")
+                    conn.commit()
+            return count
 
 
 _DEFAULT_STORE: SessionStore | None = None

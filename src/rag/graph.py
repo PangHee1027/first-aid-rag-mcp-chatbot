@@ -162,6 +162,34 @@ _FOLLOWUP_CONTINUATION_CUES = (
     "더 알려",
     "계속 ",
     "아직도",
+    "점점",
+    "저상태",
+    "저 상태",
+    "이 상태",
+    "이상태",
+    "더 심해",
+    "더 붓",
+    "더 부어",
+    "악화",
+)
+
+# 의식은 유지되나 호흡곤란·부종 등 진행성 악화 보고(직전 응급 맥락 유지, CPR 강제 전환 금지)
+_SYMPTOM_WORSENING_FOLLOWUP_CUES = (
+    "점점",
+    "숨 쉬기 힘들",
+    "숨쉬기 힘들",
+    "숨이 차",
+    "숨이 가쁘",
+    "호흡이 힘들",
+    "호흡곤란",
+    "더 심해",
+    "더 붓",
+    "더 부어",
+    "악화",
+    "어지러워",
+    "토할 것",
+    "저상태",
+    "저 상태",
 )
 
 _DETERIORATION_ESCALATION_CUES = (
@@ -269,7 +297,15 @@ def _resolve_multiturn_query(
         merged = f"{prev_user_q} 도중 상태 악화: {raw_question}"
         return merged, "escalation_merge", True
 
-    # 3) 현재 질문에 독립된 응급 주제가 없고, 후속 질문 표현("그 다음엔", "주의할 점은", "물집은요")이 있는 경우
+    # 3) 기존 응급 대화 중 진행성 증상 악화("점점 숨 쉬기 힘들어하는거 같아", "더 부어요") 보고:
+    #    독립된 새 질환(detected_situations)으로 바뀌지 않았고 심정지/무의식 전환이 아니면
+    #    red_flags(예: RF-12 호흡곤란)가 잡히더라도 직전 응급 맥락(아나필락시스·천식 등)을 유지해 병합한다.
+    if not current_triage.detected_situations and prev_is_active_emergency:
+        if any(cue in norm_cur for cue in _SYMPTOM_WORSENING_FOLLOWUP_CUES):
+            merged = f"{prev_user_q} — 증상 악화 보고: {raw_question}"
+            return merged, "followup_merge", False
+
+    # 4) 현재 질문에 독립된 응급 주제가 없고, 후속 질문 표현("그 다음엔", "주의할 점은")이 있는 경우
     if not current_triage.detected_situations and not current_triage.red_flags:
         if prev_is_active_emergency and any(cue in norm_cur for cue in _FOLLOWUP_CONTINUATION_CUES):
             merged = f"{prev_user_q} — 후속 질문: {raw_question}"
@@ -363,6 +399,7 @@ def normalize_query_node(
 
     return {
         "normalized_question": normalized,
+        "multiturn_mode": merge_mode,
         "is_ood": assessment.is_ood,
         "ood_reason": assessment.ood_reason,
         "emergency_level": emergency_level,
@@ -710,11 +747,20 @@ def _build_extra_prompt_context(state: GraphState) -> str:
     blocks: list[str] = []
 
     if state.patient_context:
-        ctx_items = [f"{k}: {v}" for k, v in state.patient_context.items() if v]
+        # 이미 이전 대화가 있는 상태에서 완전히 다른 새 응급 주제(standalone)로 전환된 경우,
+        # 첫 상담 시작(01-A)에서 체크했던 이전 사건의 '눈앞 관찰(notes)'이 새 주제/새 사진에 오염되지 않도록 제외한다.
+        is_switched_standalone_topic = bool(state.chat_history) and state.multiturn_mode == "standalone"
+        ctx_items = [
+            f"{k}: {v}"
+            for k, v in state.patient_context.items()
+            if v and not (is_switched_standalone_topic and k == "notes")
+        ]
         if ctx_items:
             blocks.append("[환자/상황 컨텍스트]\n" + " | ".join(ctx_items))
 
-    if state.chat_history:
+    # 독립된 새 응급 주제(multiturn_mode == "standalone")에서는 이전 턴의 다른 질환 맥락이
+    # 프롬프트에 섞여 '호흡곤란·목 부종' 등 타 주제의 경고가 환각 주입되는 것을 원천 차단한다.
+    if state.chat_history and state.multiturn_mode != "standalone":
         recent = state.chat_history[-4:]
         hist_lines = [
             f"- {t.get('role', 'user')}: {str(t.get('content', ''))[:160]}"
@@ -722,7 +768,10 @@ def _build_extra_prompt_context(state: GraphState) -> str:
             if str(t.get("content", "")).strip()
         ]
         if hist_lines:
-            blocks.append("[최근 대화 맥락]\n" + "\n".join(hist_lines))
+            blocks.append(
+                "[최근 대화 맥락 (주의: 이전 AI 응답의 '119 신고 기준/주의사항'을 환자에게 이미 발생한 증상으로 착각하지 말고, 사용자가 직접 보고한 증상만 사실로 간주하세요)]\n"
+                + "\n".join(hist_lines)
+            )
 
     if state.matched_protocols or state.red_flags:
         proto_text = format_protocol_summary_for_prompt(state.matched_protocols, [])
