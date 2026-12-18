@@ -1449,31 +1449,6 @@ class _ChatScreenState extends State<ChatScreen> {
                 const SizedBox(height: 14),
               ],
 
-              // 스트리밍 초기 대기 상태
-              if (turn.isStreaming && turn.streamingAnswer.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  child: Row(
-                    children: [
-                      const SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2.5),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Text(
-                          turn.statusLabel ?? '처치 방법을 찾고 있어요...',
-                          style: const TextStyle(
-                            fontSize: 17.5,
-                            color: FirstAidTokens.textSecondary,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-
               // 오류 메시지
               if (turn.errorMessage != null)
                 Text(
@@ -1485,71 +1460,102 @@ class _ChatScreenState extends State<ChatScreen> {
                   ),
                 ),
 
-              // 본문: 단계별 초대형 액션 카드
-              if (renderActionCard)
-                ActionStepGuideCard(
-                  guide: parsedGuide,
-                  isEmergency: show119Banner,
-                  onSpeakStep: (stepText) =>
-                      _speakSingleStep(turnIndex, stepText),
-                )
-              else if (turn.streamingAnswer.isNotEmpty) ...[
-                CleanEmergencyMarkdown(text: turn.streamingAnswer),
-                if (resp != null &&
-                    resp.contraindications.isNotEmpty &&
-                    !resp.isRefused &&
-                    !resp.needsClarification) ...[
-                  const SizedBox(height: 14),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(20),
-                    decoration: BoxDecoration(
-                      color: FirstAidTokens.urgentAmberSoft,
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Row(
-                          children: [
-                            Icon(
-                              Icons.block_rounded,
-                              size: 24,
-                              color: Color(0xFFD9480F),
+              // 본문: 생성 중에는 마크다운 깜빡임 대신 동일 크기의 스켈레톤 액션 카드 표시 후 부드럽게 페이드 전환
+              AnimatedSwitcher(
+                duration: const Duration(milliseconds: 220),
+                switchInCurve: Curves.easeOut,
+                child: turn.isStreaming
+                    ? _buildStreamingActionSkeleton(
+                        turn,
+                        isEmergency: show119Banner,
+                      )
+                    : renderActionCard
+                        ? KeyedSubtree(
+                            key: ValueKey('action_card_ready_$turnIndex'),
+                            child: ActionStepGuideCard(
+                              guide: parsedGuide,
+                              isEmergency: show119Banner,
+                              onSpeakStep: (stepText) =>
+                                  _speakSingleStep(turnIndex, stepText),
                             ),
-                            SizedBox(width: 8),
-                            Text(
-                              '절대 금지',
-                              style: TextStyle(
-                                fontSize: 21,
-                                fontWeight: FontWeight.w700,
-                                color: Color(0xFFD9480F),
-                                letterSpacing: -0.4,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        ...resp.contraindications.take(3).map(
-                              (c) => Padding(
-                                padding: const EdgeInsets.only(bottom: 10),
-                                child: Text(
-                                  '• $c',
-                                  style: const TextStyle(
-                                    fontSize: 22,
-                                    height: 1.4,
-                                    fontWeight: FontWeight.w700,
-                                    color: FirstAidTokens.textPrimary,
-                                    letterSpacing: -0.4,
-                                  ),
+                          )
+                        : turn.streamingAnswer.isNotEmpty
+                            ? KeyedSubtree(
+                                key: ValueKey('markdown_ready_$turnIndex'),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    CleanEmergencyMarkdown(
+                                      text: turn.streamingAnswer,
+                                    ),
+                                    if (resp != null &&
+                                        resp.contraindications.isNotEmpty &&
+                                        !resp.isRefused &&
+                                        !resp.needsClarification) ...[
+                                      const SizedBox(height: 14),
+                                      Container(
+                                        width: double.infinity,
+                                        padding: const EdgeInsets.all(20),
+                                        decoration: BoxDecoration(
+                                          color: FirstAidTokens.urgentAmberSoft,
+                                          borderRadius:
+                                              BorderRadius.circular(20),
+                                        ),
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            const Row(
+                                              children: [
+                                                Icon(
+                                                  Icons.block_rounded,
+                                                  size: 24,
+                                                  color: Color(0xFFD9480F),
+                                                ),
+                                                SizedBox(width: 8),
+                                                Text(
+                                                  '절대 금지',
+                                                  style: TextStyle(
+                                                    fontSize: 21,
+                                                    fontWeight: FontWeight.w700,
+                                                    color: Color(0xFFD9480F),
+                                                    letterSpacing: -0.4,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                            const SizedBox(height: 12),
+                                            ...resp.contraindications
+                                                .take(3)
+                                                .map(
+                                                  (c) => Padding(
+                                                    padding:
+                                                        const EdgeInsets.only(
+                                                      bottom: 10,
+                                                    ),
+                                                    child: Text(
+                                                      '• $c',
+                                                      style: const TextStyle(
+                                                        fontSize: 22,
+                                                        height: 1.4,
+                                                        fontWeight:
+                                                            FontWeight.w700,
+                                                        color: FirstAidTokens
+                                                            .textPrimary,
+                                                        letterSpacing: -0.4,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ],
                                 ),
-                              ),
-                            ),
-                      ],
-                    ),
-                  ),
-                ],
-              ],
+                              )
+                            : const SizedBox.shrink(),
+              ),
 
               // 참고 출처 (짧은 접이식 1줄)
               if (resp != null && resp.citations.isNotEmpty) ...[
@@ -1649,6 +1655,85 @@ class _ChatScreenState extends State<ChatScreen> {
         ],
         const SizedBox(height: 18),
       ],
+    );
+  }
+
+  /// 답변 생성 중 마크다운이 먼저 보이다가 카드로 툭 바뀌는 현상을 없애기 위한 동일 크기 스켈레톤 카드.
+  Widget _buildStreamingActionSkeleton(
+    ChatTurn turn, {
+    required bool isEmergency,
+  }) {
+    final accent =
+        isEmergency ? FirstAidTokens.emergencyRed : FirstAidTokens.brandBlue;
+    final statusText = turn.streamingAnswer.isNotEmpty
+        ? '단계별 카드로 정리하고 있어요...'
+        : (turn.statusLabel ?? '응급처치 방법을 찾고 있어요...');
+
+    return Container(
+      key: const ValueKey('action_card_streaming_skeleton'),
+      width: double.infinity,
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: FirstAidTokens.surfaceSubtle,
+        borderRadius: BorderRadius.circular(22),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2.4,
+                  color: accent,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  statusText,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 16.5,
+                    fontWeight: FontWeight.w700,
+                    color: FirstAidTokens.textSecondary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 22),
+          Container(
+            height: 24,
+            width: double.infinity,
+            decoration: BoxDecoration(
+              color: FirstAidTokens.borderDefault,
+              borderRadius: BorderRadius.circular(8),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Container(
+            height: 24,
+            width: 220,
+            decoration: BoxDecoration(
+              color: FirstAidTokens.borderDefault,
+              borderRadius: BorderRadius.circular(8),
+            ),
+          ),
+          const SizedBox(height: 28),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(99),
+            child: LinearProgressIndicator(
+              minHeight: 5,
+              backgroundColor: FirstAidTokens.borderDefault,
+              valueColor: AlwaysStoppedAnimation<Color>(accent),
+            ),
+          ),
+        ],
+      ),
     );
   }
 

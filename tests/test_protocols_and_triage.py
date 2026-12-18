@@ -162,7 +162,9 @@ def test_expanded_25_protocols_triage_and_toothache_exclusion() -> None:
 
 
 def test_compound_apnea_and_bleeding_triggers_both_protocols() -> None:
-    """무호흡 + 대량출혈 복합 구어체 입력 시 CPR·출혈 프로토콜과 119 레드플래그가 모두 매칭되어야 한다."""
+    """무호흡 + 대량출혈 등 모든 첫 화면 15가지 복합 조합과 구어체 복합 증상이 프로토콜에 정상 매칭되어야 한다."""
+    import itertools
+
     for q in (
         "숨을 쉬지 않아요, 피가 멈추지 않아요",
         "환자가 숨을 안 쉬어요, 피가 멈추지 않음 상태입니다. 지금 당장 해야 할 응급처치를 알려주세요.",
@@ -174,3 +176,27 @@ def test_compound_apnea_and_bleeding_triggers_both_protocols() -> None:
         assert "bleeding" in res.detected_situations
         assert any(rf.rule_id == "RF-01" for rf in res.red_flags)
         assert any(rf.rule_id == "RF-04" for rf in res.red_flags)
+
+    # 첫 화면 6개 증상의 모든 15가지 2개 복합 조합이 최소 1개 이상 공식 프로토콜에 매칭
+    prechat_signs = [
+        "의식·반응 없음",
+        "숨을 안 쉬어요",
+        "목에 뭐가 걸림",
+        "피가 멈추지 않음",
+        "호흡곤란 · 목 부종",
+        "화상 · 골절 · 외상",
+    ]
+    for a, b in itertools.combinations(prechat_signs, 2):
+        res = assess_triage(f"환자가 {a}, {b} 상태입니다. 지금 당장 해야 할 응급처치를 알려주세요.")
+        assert len(res.detected_situations) >= 1, f"{a} + {b} missed protocol"
+        assert res.call_119 is True, f"{a} + {b} should trigger 119"
+
+    # 구어체 복합 증상 (화상+골절, 두부외상+출혈)
+    burn_frac = assess_triage("손에 화상을 입었는데 팔도 부러진 것 같아요")
+    assert "burns" in burn_frac.detected_situations
+    assert "fracture" in burn_frac.detected_situations
+
+    head_bleed = assess_triage("머리를 세게 부딪히고 피가 멈추지 않아요")
+    assert head_bleed.call_119 is True
+    assert "head_trauma" in head_bleed.detected_situations
+    assert "bleeding" in head_bleed.detected_situations

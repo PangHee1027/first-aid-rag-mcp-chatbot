@@ -656,11 +656,11 @@ def grade_evidence_node(
                     rewrite_count_out = max(rewrite_count_out, _resolve_max_rewrite_loops(cfg))
                 elif isinstance(parsed.get("sufficient"), bool):
                     if not parsed["sufficient"]:
-                        # 실제 119 위급 상황이고 공식 정형 프로토콜과 관련 근거가 이미 매칭된 경우
-                        # (예: 무호흡 + 대량출혈 복합 입력) 근거 부족 거절 대신 정형 프로토콜 + 검색 근거로 안전 안내한다.
+                        # 실제 119 위급 상황 또는 2개 이상 공식 정형 프로토콜이 매칭된 복합 증상(예: 화상+골절, 무호흡+대량출혈)은
+                        # 근거 부족 오거절 대신 공식 정형 프로토콜 + 검색 근거로 안전하게 안내한다.
                         if (
-                            state.call_119
-                            and bool(state.matched_protocols)
+                            bool(state.matched_protocols)
+                            and (state.call_119 or len(state.matched_protocols) >= 2)
                             and not figurative_suspect
                             and bool(scored)
                         ):
