@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import io
 from pathlib import Path
+import re
 import time
 from typing import Any
 
@@ -27,8 +28,54 @@ ALLOWED_AUDIO_EXTENSIONS: frozenset[str] = frozenset(
 _FIRST_AID_STT_PROMPT = (
     "응급처치 119 심폐소생술 CPR AED 기도폐쇄 하임리히 화상 물집 열상 출혈 지혈 "
     "아나필락시스 에피네프린 뇌졸중 심근경색 저혈당 경련 열성경련 천식 흡입기 "
-    "코피 독사 벌침 락스 독극물 안외상 치아 탈구 익수 물에 빠짐 어깨 탈구 염좌"
+    "코피 독사 벌침 락스 독극물 안외상 치아 탈구 익수 물에 빠짐 어깨 탈구 염좌 "
+    "숨을 안 쉬어요 피가 안 멈춰요 목에 걸렸어요 의식이 없어요 쓰러졌어요"
 )
+
+# 주변 소음·사이렌·침묵 구간에서 Whisper/STT가 만들어내는 대표 환각 문구 (ADR-37)
+_STT_HALLUCINATION_PHRASES: tuple[str, ...] = (
+    "시청해주셔서 감사합니다",
+    "시청해 주셔서 감사합니다",
+    "구독과 좋아요",
+    "구독 좋아요",
+    "알림 설정",
+    "mbc 뉴스",
+    "kbs 뉴스",
+    "sbs 뉴스",
+    "ytn 뉴스",
+    "jtbc 뉴스",
+    "자막 제공",
+    "영상 편집",
+    "한글 자막",
+    "thank you for watching",
+    "thanks for watching",
+    "please subscribe",
+    "subtitles by",
+)
+
+_NOISE_FILLERS: frozenset[str] = frozenset(
+    {"아", "어", "음", "으", "네", "예", "응", "하", "후", "에", "오", "우", "저", "그", "음음", "아아", "어어"}
+)
+_PUNCT_SPACE_RE = re.compile(r"[\s\.,!\?~·…\-_'\"()\[\]{}<>/\\|@#$%^&*+=:;]+")
+
+
+def is_noise_or_hallucination(text: str) -> bool:
+    """STT 결과 문자열이 주변 소음에 의한 환각 문구이거나 무의미한 1음절 잡음인지 판별합니다."""
+    cleaned = (text or "").strip()
+    if not cleaned:
+        return True
+    lowered = cleaned.lower()
+    if any(phrase in lowered for phrase in _STT_HALLUCINATION_PHRASES):
+        return True
+    stripped = _PUNCT_SPACE_RE.sub("", lowered)
+    if len(stripped) <= 1:
+        return True
+    if stripped in _NOISE_FILLERS:
+        return True
+    # 같은 문자 1개만 반복된 잡음(예: "아아아아", "으으으")
+    if len(set(stripped)) == 1 and stripped[0] in {"아", "어", "음", "으", "하", "후", "ㅋ", "ㅎ", "a", "o", "u"}:
+        return True
+    return False
 
 
 class VoiceTranscriptionError(Exception):
@@ -116,9 +163,15 @@ def transcribe_audio_bytes(
             )
             text = (getattr(resp, "text", None) or (resp.get("text") if isinstance(resp, dict) else "") or "").strip()
             elapsed_ms = round((time.perf_counter() - started) * 1000.0, 2)
-            if not text:
+            if not text or is_noise_or_hallucination(text):
+                logger.info(
+                    "STT 소음/환각 텍스트 차단: model=%s, raw=%r, latency_ms=%.1f",
+                    model_name,
+                    text[:60],
+                    elapsed_ms,
+                )
                 raise VoiceTranscriptionError(
-                    "음성에서 텍스트를 인식하지 못했습니다. 조금 더 크게 또박또박 말씀해 주세요.",
+                    "주변이 시끄러워 목소리가 잘 들리지 않았어요. 마이크에 가까이 다시 말하거나 아래 증상 버튼을 눌러주세요.",
                     status_code=422,
                 )
             logger.info(

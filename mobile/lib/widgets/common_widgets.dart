@@ -46,7 +46,9 @@ void _showTelFallback(BuildContext context, String label, String tel) {
 
 /// 깔끔한 상단 119 원터치 신고 필 버튼.
 class Call119PillButton extends StatelessWidget {
-  const Call119PillButton({super.key});
+  const Call119PillButton({super.key, this.onCallTap});
+
+  final VoidCallback? onCallTap;
 
   @override
   Widget build(BuildContext context) {
@@ -55,7 +57,10 @@ class Call119PillButton extends StatelessWidget {
       borderRadius: BorderRadius.circular(FirstAidTokens.radiusPill),
       child: InkWell(
         borderRadius: BorderRadius.circular(FirstAidTokens.radiusPill),
-        onTap: () => launchPhoneCall(context, '119', label: '119 긴급 신고'),
+        onTap: () {
+          onCallTap?.call();
+          launchPhoneCall(context, '119', label: '119 긴급 신고');
+        },
         child: const Padding(
           padding: EdgeInsets.symmetric(horizontal: 16, vertical: 10),
           child: Row(
@@ -87,12 +92,14 @@ class EmergencyHeaderBar extends StatelessWidget {
     required this.title,
     this.subtitle = '',
     this.trailingExtra,
+    this.onCall119Tap,
     this.backgroundColor = FirstAidTokens.surfaceCard,
   });
 
   final String title;
   final String subtitle;
   final Widget? trailingExtra;
+  final VoidCallback? onCall119Tap;
   final Color backgroundColor;
 
   @override
@@ -132,7 +139,7 @@ class EmergencyHeaderBar extends StatelessWidget {
             trailingExtra!,
             const SizedBox(width: 8),
           ],
-          const Call119PillButton(),
+          Call119PillButton(onCallTap: onCall119Tap),
         ],
       ),
     );

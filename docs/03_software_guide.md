@@ -1,10 +1,10 @@
 # 03. 소프트웨어 설치·실행 및 운영 가이드
 
-최종 갱신일: 2026-12-15
+최종 갱신일: 2026-12-18
 
-## 1. 환경 준비 (Windows / Conda 기준)
+## 1. 환경 준비 (Windows / Conda · Flutter 기준)
 
-검증 환경: **Python 3.12.14 (`miniconda3/envs/agent`)**
+검증 환경: **Python 3.12.14 (`miniconda3/envs/agent`)** · **Flutter `3.50.3` / Dart `3.14.3` (`C:\src\flutter`)**
 
 ```powershell
 conda activate agent
@@ -19,6 +19,7 @@ pip install -r requirements-vectorstore.txt
 
 ```env
 OPENAI_API_KEY=sk-...
+DATA_GO_KR_API_KEY=... # 공공데이터포털 응급실·AED 실시간 조회 키 (선택, 미설정 시 샘플 폴백)
 BASE_LLM_MODEL=gpt-6-luna
 LLM_REASONING_EFFORT=none
 EMBEDDING_MODEL=text-embedding-3-large
@@ -30,6 +31,7 @@ RERANK_TOP_K=3
 MCP_ENABLED=true
 MCP_TRANSPORT=stdio
 MCP_TIMEOUT_SEC=45
+SESSION_DB_PATH=./data/sessions.db
 ```
 
 ---
@@ -52,51 +54,59 @@ python scripts/build_vectorstore.py --input data/processed/chunks.jsonl --persis
 
 ---
 
-## 3. 실행 방법 (FastAPI 백엔드 + Streamlit 프론트엔드)
-
-Streamlit 웹 UI는 **FastAPI SSE 백엔드 전용**으로 동작하므로, 아래 순서로 두 터미널에서 실행합니다.
+## 3. 실행 방법 (FastAPI 백엔드 + Flutter 사용자 앱/관리자 콘솔)
 
 ### A. FastAPI 백엔드 서버 실행 (터미널 1, 필수)
 ```powershell
 conda activate agent
-uvicorn src.api.main:app --host 127.0.0.1 --port 8000
+uvicorn src.api.main:app --host 0.0.0.0 --port 8000
 ```
 - Swagger API 문서: `http://127.0.0.1:8000/docs`
-- 헬스 체크: `http://127.0.0.1:8000/api/v1/health` (`catalog_documents: 25`, `indexed_chunks: 1176`, `protocol_count: 25`, `red_flag_count: 11`)
-- 시작 시 Retriever를 미리 적재하려면 `$env:PREWARM_RETRIEVER="true"`를 설정한 뒤 실행합니다.
+- 헬스 체크: `http://127.0.0.1:8000/api/v1/health` (`catalog_documents: 25`, `indexed_chunks: 1176`, `protocol_count: 25`, `red_flag_count: 14`)
 
-### B. Streamlit 멀티뷰 웹 UI 실행 (터미널 2)
+### B. Flutter 사용자 앱(`mobile/`) 및 관리자 콘솔(`admin_app/`) 실행
 ```powershell
-conda activate agent
-streamlit run app/ui_app.py --server.port 8501
+# 1) Flutter 사용자 앱 웹 프로덕션 빌드 및 서빙 (http://127.0.0.1:8080)
+cd mobile
+flutter build web --release --dart-define=API_BASE_URL=http://192.168.0.28:8000
+python -m http.server 8080 --directory build\web
+
+# 2) Android Release APK 빌드 (Windows 한글 경로 우회 subst X: 자동 적용)
+powershell -ExecutionPolicy Bypass -File scripts\run_android_wireless.ps1 -Mode apk -AppDir mobile -ApiBaseUrl "http://192.168.0.28:8000"
+
+# 3) 무선 디버깅 기기 설치 및 실행 (주의: 자동 회전 설정 보호를 위해 monkey 대신 반드시 am start 사용)
+adb -s <device-serial> install -r mobile\build\app\outputs\flutter-apk\app-release.apk
+adb -s <device-serial> shell am start -n com.firstaid.first_aid_mobile/.MainActivity
+
+# 4) Flutter 관리자 콘솔 웹 서빙 (http://127.0.0.1:8081)
+python -m http.server 8081 --directory admin_app\build\web
 ```
-- 접속 주소: `http://127.0.0.1:8501` (다른 주소의 FastAPI를 쓰려면 `$env:FASTAPI_BASE_URL="http://..."` 설정)
-- **💬 AI 응급 상담 (기본 화면):** 하단 고정 채팅 입력창, **0.02초 119 레드플래그 선표시**, 실시간 토큰 스트리밍, 멀티턴 되묻기/상태 악화 전환, 중복 제거 공식 출처 패널
-- **🏠 홈 · 119 빠른 대응:** 119 레드플래그 11종 및 **16개 상황 원클릭 정형 프로토콜** 즉시 조회
-- **📚 공식 가이드 · 금기 사전:** 원천 문서 25종 카탈로그 및 25종 정형 프로토콜 키워드 검색
-- **📊 평가 · 성능 대시보드:** Golden QA(27문항) · E2E(36문항) 평가 리포트 및 현재 세션 통계
 
-### C. 대화형 CLI 및 독립 MCP `stdio` 점검
+### C. Streamlit 프로토타입 UI · 대화형 CLI · MCP `stdio` 점검 (선택)
 ```powershell
-# 1) 대화형 CLI 실행 (/help, /age, /protocol, /mcp, /status 지원)
+# Streamlit 프로토타입 UI (선택)
+streamlit run app/ui_app.py --server.port 8501
+
+# 대화형 CLI 실행 (/help, /age, /protocol, /mcp, /status 지원)
 python scripts/chat_cli.py
 
-# 2) 독립 stdio MCP 서버 연결·리소스·도구 점검 (25종 / 1,176청크)
+# 독립 stdio MCP 서버 연결·리소스·도구 점검 (Tool 6종 · 25종/1,176청크)
 python scripts/run_rag_mcp_demo.py --mode mcp-check
-
-# 3) 단건 RAG + MCP 질의 테스트
-python scripts/run_rag_mcp_demo.py --query "화상을 입었을 때 물집이 생겼다면 어떻게 해야 하나요?"
 ```
 
-### D. 테스트 및 평가 실행
+### D. 테스트 및 임상 정확성 시뮬레이션 실행
 ```powershell
-# 전체 단위·통합·API·SSE·멀티턴 테스트 (65/65 PASS)
-pytest tests -v
+# 1) 백엔드 전체 단위·통합·API·SSE·멀티모달·현장 강건성 테스트 (175/175 PASS)
+pytest tests -q
 
-# 27문항(25종 전 문서) Golden QA 검색 단독 평가
+# 2) Flutter 사용자 앱 정적 분석 & 위젯 테스트 (0 issues · 10/10 PASS)
+cd mobile; flutter analyze --no-pub; flutter test --no-pub
+
+# 3) 40개 라이브 응급의학 임상 정확성 시뮬레이션 (40/40 PASS)
+python scripts/run_clinical_simulation.py
+
+# 4) 27문항(25종 전 문서) Golden QA 검색 평가 & 36문항 통합 E2E 평가
 python -m src.evaluation.run_eval
-
-# 36문항 통합 E2E 평가 스위트 실행 (결과: data/processed/e2e_eval_summary.json)
 python scripts/run_e2e_eval.py
 ```
 

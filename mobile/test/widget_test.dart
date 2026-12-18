@@ -88,6 +88,8 @@ class _FakeVoiceController implements VoiceController {
 class _FakeFirstAidApiClient extends FirstAidApiClient {
   _FakeFirstAidApiClient() : super(baseUrl: 'http://127.0.0.1:8000');
 
+  final List<String> sentQueries = <String>[];
+
   @override
   Future<QAResponseModel> streamChat({
     required String query,
@@ -97,13 +99,48 @@ class _FakeFirstAidApiClient extends FirstAidApiClient {
     void Function(TriageEventData triage)? onTriage,
     void Function(String delta)? onToken,
   }) async {
-    onStatus?.call('119 레드플래그 확인 완료');
-    onTriage?.call(
-      const TriageEventData(
+    sentQueries.add(query);
+    if (query.contains('목에 뭐가 걸')) {
+      const clarifyAnswer =
+          '기도폐쇄는 연령과 의식 여부에 따라 처치가 다릅니다.\n'
+          '1. 환자가 1세 미만 영아인가요, 아니면 1세 이상 소아·성인인가요?\n'
+          '2. 지금 의식이 있고 스스로 기침이나 말을 할 수 있나요?';
+      return QAResponseModel(
+        question: query,
+        answer: clarifyAnswer,
+        citations: const [],
+        routeTaken: 'clarify',
         emergencyLevel: 'critical_119',
         call119: true,
-        redFlags: ['아나필락시스(전신 알레르기 반응): 즉시 119 신고'],
+        isRefused: false,
+        needsClarification: true,
+        redFlags: const [],
+        contraindications: const [],
+        detectedSituations: const ['choking'],
+        suggestedFollowups: const [
+          FollowupSuggestion(
+            label: '1세 미만 아기예요',
+            query: '환자가 1세 미만 영아인데 목에 뭐가 걸렸어요',
+            urgent: true,
+            category: 'action',
+          ),
+        ],
+        latencyMs: 18.0,
+      );
+    }
+    final bool isPoisoning = query.contains('락스');
+    final List<String> sits = isPoisoning ? const ['poisoning'] : const ['anaphylaxis'];
+    final List<String> flags = isPoisoning
+        ? const ['독극물·화학물질·유독가스 중독: 즉시 119 신고']
+        : const ['아나필락시스(전신 알레르기 반응): 즉시 119 신고'];
+    onStatus?.call('119 레드플래그 확인 완료');
+    onTriage?.call(
+      TriageEventData(
+        emergencyLevel: 'critical_119',
+        call119: true,
+        redFlags: flags,
         needsClarification: false,
+        detectedSituations: sits,
         elapsedMs: 21.0,
       ),
     );
@@ -131,8 +168,21 @@ class _FakeFirstAidApiClient extends FirstAidApiClient {
       call119: true,
       isRefused: false,
       needsClarification: false,
-      redFlags: const ['아나필락시스(전신 알레르기 반응): 즉시 119 신고'],
+      redFlags: flags,
       contraindications: const ['의식이 흐린 환자에게 물이나 약을 먹이지 마세요.'],
+      detectedSituations: sits,
+      suggestedFollowups: const [
+        FollowupSuggestion(
+          label: '입술·목 더 부음',
+          query: '입술과 얼굴, 목 부종이 점점 심해지고 있어요',
+          urgent: true,
+        ),
+        FollowupSuggestion(
+          label: '에피네프린 주사법',
+          query: '에피네프린 자가주사기가 있는데 어떻게 사용하나요?',
+          urgent: true,
+        ),
+      ],
       latencyMs: 1450.0,
     );
   }
@@ -489,5 +539,174 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('history_delete_0')));
     await tester.pumpAndSettle();
     expect(find.text('저장된 상담 기록이 없어요'), findsOneWidget);
+  });
+
+  testWidgets('Dynamic situation-aware predicted follow-up symptom buttons render and trigger next turn',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(420, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final fakeClient = _FakeFirstAidApiClient();
+    final fakeVoice = _FakeVoiceController();
+    await tester.pumpWidget(
+      FirstAidApp(
+        apiClient: fakeClient,
+        voiceController: fakeVoice,
+        showSplash: false,
+        enableMapTiles: false,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 1. 초기 증상 선택 후 답변 수신 -> 아나필락시스 맞춤형 예측 증상 버튼 노출
+    await tester.tap(find.text('호흡곤란'));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('start_triage_cta')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('dynamic_followup_section')), findsOneWidget);
+    expect(find.text('지금 추가로 보이는 증상이 있나요?'), findsOneWidget);
+    expect(find.text('입술·목 더 부음'), findsOneWidget);
+    expect(find.text('에피네프린 주사법'), findsOneWidget);
+
+    // 2. 예측 증상 버튼 1탭 -> 타이핑 없이 정확한 후속 증상 문장 자동 전송
+    await tester.ensureVisible(find.text('입술·목 더 부음'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('입술·목 더 부음'));
+    await tester.pumpAndSettle();
+
+    expect(fakeClient.sentQueries.length, 2);
+    expect(fakeClient.sentQueries.last, '입술과 얼굴, 목 부종이 점점 심해지고 있어요');
+  });
+
+  testWidgets('Hybrid Option C deduplicates repeated 119 banners and skips repeated 119 TTS lead',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(420, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final fakeClient = _FakeFirstAidApiClient();
+    final fakeVoice = _FakeVoiceController();
+    await tester.pumpWidget(
+      FirstAidApp(
+        apiClient: fakeClient,
+        voiceController: fakeVoice,
+        showSplash: false,
+        enableMapTiles: false,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 1. Turn 0 (최초 119 턴): 대형 119 블록 + '이미 119에 신고했어요' 노출
+    await tester.tap(find.text('호흡곤란'));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('start_triage_cta')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('full_119_banner_0')), findsOneWidget);
+    expect(find.byKey(const ValueKey('mark_119_reported_button_0')), findsOneWidget);
+
+    // 2. 아직 신고 버튼 안 누른 채 Turn 1 후속 질문 -> 대형 블록 대신 1줄 빨간 리마인더 바만 표시
+    await tester.ensureVisible(find.text('입술·목 더 부음'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('입술·목 더 부음'));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('full_119_banner_1')), findsNothing);
+    expect(find.byKey(const ValueKey('compact_119_reminder_bar_1')), findsOneWidget);
+
+    // 3. Turn 1 TTS 듣기 -> 반복 '지금 즉시 119에 신고하세요' 서두 없이 바로 처치 단계부터 읽기
+    await tester.ensureVisible(find.byKey(const ValueKey('tts_turn_btn_1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('tts_turn_btn_1')));
+    await tester.pump();
+
+    expect(fakeVoice.spokenTexts, isNotEmpty);
+    expect(fakeVoice.spokenTexts.last, isNot(contains('지금 즉시 119에 신고하세요')));
+    expect(fakeVoice.spokenTexts.last, contains('환자를 편안히 눕히고'));
+
+    // 4. '신고함' 탭 -> '119 신고됨 · 구급대 대기 중' 1줄 상태바로 전환
+    await tester.ensureVisible(find.byKey(const ValueKey('compact_mark_119_reported_1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('compact_mark_119_reported_1')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('compact_119_reported_bar_1')), findsOneWidget);
+    expect(find.text('119 신고됨 · 구급대 대기 중'), findsWidgets);
+  });
+
+  testWidgets('New disjoint red-flag topic pops up fresh full 119 banner even after prior episode reported',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(420, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final fakeClient = _FakeFirstAidApiClient();
+    final fakeVoice = _FakeVoiceController();
+    await tester.pumpWidget(
+      FirstAidApp(
+        apiClient: fakeClient,
+        voiceController: fakeVoice,
+        showSplash: false,
+        enableMapTiles: false,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 1. 첫 에피소드(anaphylaxis)에서 '이미 119에 신고했어요' 완료 처리
+    await tester.tap(find.text('호흡곤란'));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('start_triage_cta')));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.byKey(const ValueKey('mark_119_reported_button_0')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('mark_119_reported_button_0')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('compact_119_reported_bar_0')), findsOneWidget);
+
+    // 2. 같은 세션에서 완전히 다른 독립 위급 주제('락스' -> poisoning) 입력
+    await tester.enterText(find.byType(TextField).last, '아이가 락스를 마셨어요');
+    await tester.tap(find.byKey(const ValueKey('chat_send_button')));
+    await tester.pumpAndSettle();
+
+    // 3. 새 응급 에피소드(Turn 1)이므로 대형 빨간 119 전화 연결 버튼이 다시 표시되어야 함!
+    expect(find.byKey(const ValueKey('full_119_banner_1')), findsOneWidget);
+    // 위로 스크롤해 Turn 0(이전 에피소드)이 여전히 신고됨 상태바를 유지하는지도 확인
+    await tester.drag(find.byType(ListView).first, const Offset(0, 900));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('compact_119_reported_bar_0')), findsOneWidget);
+  });
+
+  testWidgets('Clarification response renders as clean text instead of swipeable ActionStepGuideCard',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(420, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final fakeClient = _FakeFirstAidApiClient();
+    final fakeVoice = _FakeVoiceController();
+    await tester.pumpWidget(
+      FirstAidApp(
+        apiClient: fakeClient,
+        voiceController: fakeVoice,
+        showSplash: false,
+        enableMapTiles: false,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('목에 걸림'));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('start_triage_cta')));
+    await tester.pumpAndSettle();
+
+    // 번호 매긴 되묻기 질문이어도 스와이프 액션 카드(1 / 2)가 아닌 일반 안내 텍스트로 렌더링되어야 함
+    expect(find.byKey(const ValueKey('action_step_focused_card')), findsNothing);
+    expect(find.byKey(const ValueKey('markdown_ready_0')), findsOneWidget);
+    expect(find.textContaining('1세 미만 영아인가요', findRichText: true), findsOneWidget);
+    expect(find.text('해당하는 상태를 바로 선택해 주세요'), findsOneWidget);
+    expect(find.text('1세 미만 아기예요'), findsOneWidget);
   });
 }

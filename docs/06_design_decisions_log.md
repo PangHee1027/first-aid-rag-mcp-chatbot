@@ -650,3 +650,124 @@
 - **검증 결과:**
   - `pytest tests -q`: **121 / 121 PASS (100%)** (`test_compound_apnea_and_bleeding_triggers_both_protocols` 추가) 및 라이브 FastAPI `"숨을 쉬지 않아요, 피가 멈추지 않아요"` → `route=rag`, `call_119=True` 정상 안내 확인.
   - `cd mobile && flutter analyze --no-pub`: **0 issues**, `flutter test --no-pub`: **6 / 6 PASS** (로컬 상담 기록 저장·복원·삭제 테스트 포함).
+
+---
+
+### ADR-37. 실전 응급 현장 강건성(오타·사투리·패닉·주변 소음) 및 상황별 예측 후속 증상 버튼
+- **상태:** 구현 및 검증 완료
+- **고민 배경:**
+  - 실제 응급 현장은 조용한 환경에서의 표준어 입력이 아니라, **손 떨림으로 인한 오타·띄어쓰기 붕괴**, **지역 사투리 및 비표준 구어체**, **격양·단절된 패닉 발화**(`"어떡해 빨리 도와주세요!!"`), **도로·식당·지하철·흐르는 물소리 등 시끄러운 배경 소음** 속에서 사용될 가능성이 높음.
+  - 기존 구조는 앞단 **1단계 규칙 트리아지(`0.02초 119 선표시` 및 프로토콜 매칭)**가 표준어 부분 문자열 일치에 의존해 오타·사투리 시 119 선표시 누락 또는 `protocols=0` 저하 위험이 존재했고, 답변 하단 후속 칩도 3개(`의식 없음 · 주의사항 · 응급실 →`)로 고정되어 있었음.
+- **구현 내용 (5대 축 — 속도·비용 부담 최소화):**
+  1. **0ms 오타·사투리 정규화 및 구어 트리거 보강 (`src/services/protocol_lookup.py`, `data/raw/internal/emergency_protocols.json`, 비용 `₩0` / `0ms`):**
+     - `normalize_field_query()` / `_repair_common_typos()`로 패닉 상황의 흔한 한국어 오타(`숨안숴→숨안쉬`, `슴이안→숨이안`, `안멈쳐→안멈춰`, `걸렷→걸렸`, `화산입→화상입`, `심페→심폐`, `뇌졸증→뇌졸중`, `아나필락시수→아나필락시스`)와 지역 사투리(`까무라→까무러`, `쓰러지뿌→쓰러졌`, `막히뿌→막혔`, `째뿌→터뜨려`, `피가 마이/겁나/엄청→피가 많이`, `안 그쳐→안 멈춰`)를 0ms 규칙으로 표준화하고 검색 질의에도 반영.
+     - `RF-03`, `RF-04`, `PROTO-CHOKING`, `PROTO-BLEEDING`, `PROTO-BURNS`, `PROTO-SYNCOPE`, `CLARIFY-COLLAPSE`에 사투리·구어 표현(`까무러`, `축 늘어`, `피가 철철/콸콸/줄줄`, `숨이 콱 막` 등)을 추가.
+  2. **하드웨어 잡음 억제 & STT 도메인 힌트·환각 차단 (`mobile/lib/services/voice_service.dart`, `src/services/voice_transcriber.py`, 비용 `₩0`):**
+     - `RecordConfig`에 `echoCancel: true`, `noiseSuppress: true`, `autoGain: true` 활성화.
+     - `_FIRST_AID_STT_PROMPT`에 구어체 응급 발화(`숨을 안 쉬어요`, `피가 안 멈춰요`, `목에 걸렸어요`, `의식이 없어요`, `쓰러졌어요`) 보강 및 `is_noise_or_hallucination()`으로 소음 환경 대표 Whisper 환각 문구(`시청해주셔서 감사합니다`, `MBC 뉴스`, `구독과 좋아요`, `Thank you for watching` 등)와 1음절 잡음을 `422`로 차단해 재발화·증상 버튼 터치를 안내.
+  3. **조건부 경량 LLM 사투리·자모 깨짐 표준화 폴백 (`src/rag/graph.py`, 정상 입력 `0ms`):**
+     - `protocols == 0`, `red_flags == 0`, 비-OOD, 비-비유 OOD이면서 `needs_llm_dialect_normalization()`이 희귀 사투리·자모 깨짐(`ㄱㅏㅅㅡㅁ` 등)을 감지한 경우에만 경량 LLM JSON 정규화를 1회 실행 후 트리아지·검색 재실행(`norm_llm(repaired=True)` 기록, 비유 OOD 20종 방어 100% 유지).
+  4. **패닉 전용 구제 UX (`src/services/protocol_lookup.py`, `mobile/lib/screens/chat_screen.dart`, 비용 `₩0`):**
+     - `detect_panic_without_symptom()`으로 증상 단어 없는 패닉 발화(`"어떡해 빨리 도와주세요!!"`, `"큰일났어요!!"`) 감지 시 거절 대신 `call_119=True` + 6대 핵심 증상 원터치 구제 버튼(`의식·반응 없음`, `숨을 안 쉬어요`, `목에 뭐가 걸림`, `피가 안 멈춰요`, `숨쉬기 힘듦·부종`, `화상·외상`)을 즉시 제시(단, `"시험 망쳐서 살려줘"` 등 비유적 OOD는 절대 구제로 오분류되지 않도록 보호).
+  5. **상황별 예측 후속 증상 버튼 (`src/rag/schemas.py`, `src/services/protocol_lookup.py`, `mobile/lib/models/models.dart`, `mobile/lib/services/history_store.dart`, `mobile/lib/screens/chat_screen.dart`, 비용 `₩0` / `0ms`):**
+     - `QAResponse.suggested_followups`를 `build_suggested_followups(detected_situations)`로 동적 생성(단일 상황 최대 4개, 복합 증상은 상위 2개 상황 각 2개씩 조합, 패닉 구제 6개, OOD 0개)하고 기기 로컬 상담 기록에도 보존.
+     - 최신 답변 하단에 `"지금 추가로 보이는 증상이 있나요?"` 헤더와 함께 상황별 1탭 예측 버튼(위급 증상은 레드 소프트, 일반 확인은 화이트, `응급실 →` 블루)을 동적 렌더링.
+- **검증 결과:**
+  - `pytest tests -q`: **153 / 153 PASS (100%)** (`tests/test_field_robustness.py` 32건 신규 추가 — 오타 8종, 사투리 5종, 패닉 구제 3종, 비유 OOD 비오분류 4종, 조건부 LLM 사투리 폴백, STT 소음 환각 차단 10종, 단일·복합 상황별 예측 후속 버튼 검증).
+  - 라이브 FastAPI 스모크 테스트(`http://192.168.0.28:8000/api/v1/chat`): `"숨안숴여 피가안멈쳐"` → `['bleeding', 'cpr']` + `call_119=True` + 복합 후속 버튼 4개, `"아부지가 까무러쳐부렀어"` → `15.1ms` `['syncope']` + 4개 상태 버튼, `"어떡해 어떡해 빨리 도와주세요!!"` → `27.0ms` `['panic_rescue']` + `call_119=True` + 6대 구제 버튼 확인.
+  - `cd mobile && flutter analyze --no-pub`: **0 issues**, `flutter test --no-pub`: **7 / 7 PASS** (상황별 예측 후속 증상 버튼 렌더링 및 1탭 전송 테스트 포함).
+
+---
+
+### ADR-38. 멀티턴 119 배너 반복 노출 축소(하이브리드 C안) 및 후속 턴 TTS 서두 정리
+- **배경:**
+  - 이미 앞선 턴에서 119 신고가 발동된 세션에서 후속 질문(`AED 도착했어요`, `가슴압박 깊이` 등)을 이어갈 때마다 대형 빨간 `지금 바로 119 전화 연결` 블록과 TTS 서두(`"긴급 안내입니다. 지금 즉시 119에 신고하세요."`)가 매 턴 반복되어 정작 중요한 다음 처치 카드가 아래로 밀리고 청각 피로가 발생함.
+- **설계 결정 (하이브리드 C안 — 백엔드 안전 판정은 100% 유지, UI·TTS 표현 계층에서만 제어):**
+  1. **최초 119 발동 턴 (`full_119_banner_0`):** 대형 빨간 `지금 바로 119 전화 연결` 블록 + 하단 보조 버튼 **`이미 119에 신고했어요`** 제공.
+  2. **119 신고 완료 상태 (`compact_119_reported_bar_*`):** 사용자가 `119 전화 연결`, 상단 헤더 `119` 버튼, 또는 `이미 119에 신고했어요`/`신고함`을 탭하면 세션 상태 `_hasReported119 = true`로 전환되어, 모든 119 턴이 차분한 1줄 상태바(**`✓ 119 신고됨 · 구급대 대기 중 · 다시 전화`**)로 축소됨.
+  3. **미신고 후속 119 턴 (`compact_119_reminder_bar_*`):** 신고 버튼을 누르지 않은 채 후속 턴을 이어가도 대형 블록을 반복하지 않고 1줄 빨간 슬림 리마인더(**`아직 119 신고 전이라면 → 바로 전화`** + `신고함`)만 표시해 액션 카드를 화면 최상단에 유지.
+  4. **후속 턴 TTS 서두 정리 (`mobile/lib/services/voice_service.dart`, `chat_screen.dart`):** 세션 최초 미신고 119 턴에서만 긴급 119 서두를 읽고, 이미 신고되었거나 후속 119 턴에서는 반복되는 119 안내 서두를 자동 생략(`skipRepeated119Lead: true`)해 바로 실제 처치 단계부터 읽어줌.
+- **검증 결과:**
+  - `cd mobile && flutter analyze --no-pub`: **0 issues**, `flutter test --no-pub`: **8 / 8 PASS** (`Hybrid Option C deduplicates repeated 119 banners and skips repeated 119 TTS lead` 신규 추가).
+
+---
+
+### ADR-39. 후속 예측 증상 버튼 25종 프로토콜 전면 구체화 및 멀티턴 세부 단계 분기
+- **배경:**
+  - `ADR-37` 초기 버전의 후속 버튼이 일부 대표 상황(17종)의 고정 3~4개 목록에 머물러 있어, 후속 턴에서 같은 버튼이 반복되거나 `코피·온열·한랭·안외상·치아외상·소아 발열` 등에서 일반 기본 버튼으로 떨어지는 한계가 있었음.
+- **구현 내용:**
+  1. **25종 공식 프로토콜 100% 구체 버튼 완비 (`src/services/protocol_lookup.py`):** 전 프로토콜별 구체 증상·처치·금기 확인 버튼 및 `category` (`worsen` / `action` / `caution`) 부여.
+  2. **현재 턴 세부 단계(Sub-Stage) 자동 분기 + 이미 물어본 버튼 자동 제외 (`protocol_lookup.py`, `graph.py`):**
+     - `AED 도착` → `AED 패드 붙이는 위치 · 몸에 물기·땀이 있어요 · 전기충격 직후 바로 할 일 · 호흡이 돌아왔어요`
+     - `호흡 회복` → `회복 자세 취하는 방법 · 구토를 하려고 해요 · 다시 숨을 안 쉬어요! · 물·음료 마셔도 되나요?`
+     - `영아 기도폐쇄` / `에피네프린 주사` / `화상 물집` / `거즈 피 배어나옴` 각각 다음 순간의 구체 판단 버튼으로 자동 진화하며, 최근 사용자 질문과 중복되는 버튼은 제외.
+  3. **Flutter 카테고리별 아이콘·색상 구분 (`models.dart`, `chat_screen.dart`):** 위급 악화(빨강 + 경고 아이콘), 구체 처치(화이트 + 파란 의료 아이콘), 금기·판단 확인(웜 앰버 + 물음표 아이콘)으로 1초 시각 식별 강화.
+- **검증 결과:**
+  - `pytest tests -q`: **154 / 154 PASS (100%)** (`test_substage_followup_progression_and_already_asked_deduplication` 추가).
+  - `cd mobile && flutter analyze --no-pub`: **0 issues**, `flutter test --no-pub`: **8 / 8 PASS**.
+
+---
+
+### ADR-40. 후속 버튼 대형화(18.5px), 동일 응급 에피소드 Sticky 119 유지, 독립 새 주제 119 배너 자동 리셋
+- **배경 (실기기 테스트 피드백 3건):**
+  1. 답변 하단 예측 증상 버튼 글씨(`15.5px`)가 응급 상황에서 한눈에 읽기에는 다소 작음.
+  2. 이미 레드플래그(`critical_119`)가 선언된 세션에서 후속 질문(`지혈 후 소독법`, `회복 자세` 등)을 하면 해당 문장만 단독 판정되어 로그·배지가 갑자기 `신속 처치(urgent)`·`일반 안내(standard)`로 내려가는 부자연스러움 발생.
+  3. 반대로 같은 세션 안에서 완전히 새로운 독립 위급 주제(예: `출혈` → `독극물 섭취`)가 들어왔을 때는 새 레드플래그에 맞춰 대형 `119 전화 연결` 버튼이 다시 떠야 함.
+- **구현 내용:**
+  1. **후속 버튼 대형화 (`mobile/lib/screens/chat_screen.dart`):** 버튼 글씨 `15.5px → 18.5px Bold`, 아이콘 `20px`, 패딩(`16×13`), 헤더 `17px Bold`로 확대.
+  2. **동일 응급 에피소드 Sticky 119 (`src/services/session_store.py`, `src/rag/graph.py`, `src/rag/schemas.py`):**
+     - `SessionStore.get_chat_history()`에 직전 턴의 `emergency_level`, `call_119`, `detected_situations`를 포함.
+     - 직전 유효 턴이 `critical_119`이고 현재 턴이 같은 응급 상황의 후속 질문이면 `critical_119` 등급과 상황 컨텍스트를 유지(`sticky_119(inherited=True)`).
+     - 직전 상황과 겹치지 않는 완전히 새로운 독립 주제(`is_new_disjoint_topic`)가 들어오면 이전 `critical_119`를 상속하지 않고 새 주제 기준으로 새로 트리아지.
+  3. **에피소드별 119 배너·TTS 자동 리셋 (`mobile/lib/screens/chat_screen.dart`):**
+     - 단일 `_hasReported119` 대신 `_episodeStartForTurn(turnIndex)` + `Set<int> _reported119Episodes`로 에피소드 경계를 추적해, 이전 119 에피소드에서 이미 신고 완료를 눌렀더라도 완전히 새로운 독립 주제에서 레드플래그가 선언되면 대형 119 전화 연결 버튼과 119 TTS 서두를 새로 표시.
+- **검증 결과:**
+  - `pytest tests -q`: **155 / 155 PASS (100%)** (`test_sticky_119_preserves_critical_level_on_same_topic_and_resets_on_new_topic` 추가).
+  - `cd mobile && flutter analyze --no-pub`: **0 issues**, `flutter test --no-pub`: **9 / 9 PASS** (`New disjoint red-flag topic pops up fresh full 119 banner even after prior episode reported` 추가).
+
+---
+
+### ADR-41. 화학·전기·광범위 화상 레드플래그(`RF-13`) 신설 및 되묻기(`clarify`) 스와이프 카드 제외
+- **배경 (실기기 테스트 및 서버 로그 확인):**
+  1. 손 화상 사진 상담 직후 `"이거 화학약품 쏟고나서 이렇게 됐어"` 입력 시, `red_flag_rules`에 화학·전기·광범위 화상 전용 규칙이 없고 지시어(`이거`, `이렇게`) 후속 병합도 누락되어 `protocols=0` → `일반 응급 안내(standard)`로 떨어지는 문제가 확인됨(손·얼굴 소범위 화상은 KDCA 기준대로 `urgent` 유지).
+  2. 되묻기(`clarify`) 응답의 번호 매긴 확인 질문(`1. 영아인가요... / 2. 의식이 있나요...`)이 `ParsedFirstAidGuide`에 의해 단계별 처치 카드(`1 / 2`)로 변환되는 부자연스러움이 확인됨.
+- **구현 내용:**
+  1. **`RF-13` 신설 및 지시어 후속 병합 (`data/raw/internal/emergency_protocols.json`, `src/rag/graph.py`):**
+     - `RF-13`(화학 화상·전기 화상·광범위 화상) 추가 및 `PROTO-BURNS` 키워드(`화학약품`, `염산`, `황산`, `감전`) 보강(단, 안외상과 구분하기 위해 `exclude_if_contains: ["눈에", "안구"]` 적용).
+     - `_FOLLOWUP_CONTINUATION_CUES`에 지시어 원인 설명 표현(`이거`, `이게`, `이렇게`, `쏟고`, `묻고`, `때문에`) 추가.
+  2. **되묻기 일반 안내 문장 렌더링 및 초간결 2줄 압축 (`mobile/lib/screens/chat_screen.dart`, `data/raw/internal/emergency_protocols.json`, `src/services/protocol_lookup.py`):**
+     - `canUseActionCard` 조건에 `!(resp?.needsClarification ?? false)`를 추가해 되묻기 응답은 단계별 스와이프 카드 대신 일반 안내 문장 + 하단 대형 선택 버튼으로 표시.
+     - `CLARIFY-CHOKING`, `CLARIFY-COLLAPSE`, `CLARIFY-BURN`, `PANIC-RESCUE` 문구를 핵심 질문 1줄 + 안전 기준 1줄(패닉 구제는 1줄)로 압축해 가독성을 극대화.
+- **검증 결과:**
+  - `pytest tests -q`: **156 / 156 PASS (100%)** (`test_chemical_electrical_extensive_burns_trigger_rf13_while_small_hand_burn_stays_urgent` 추가).
+  - `cd mobile && flutter analyze --no-pub`: **0 issues**, `flutter test --no-pub`: **10 / 10 PASS** (`Clarification response renders as clean text instead of swipeable ActionStepGuideCard` 추가).
+
+---
+
+### ADR-42. 전체 25종 프로토콜 전수 검토 기반 되묻기 11종 확대 (총 14종)
+- **배경:**
+  - 기존 되묻기는 3종(기도폐쇄·쓰러짐·화상)뿐이었으나, 전체 25종 프로토콜 중 1초가 급한 즉시 119 직행 항목(8종)과 단일 처치 항목(3종)을 제외한 나머지 **11종**도 핵심 조건 1가지(의식·이물질·원인·연령·흡입기 유무)에 따라 처치가 정반대로 갈림.
+- **구현 내용 (`data/raw/internal/emergency_protocols.json`, `src/services/protocol_lookup.py`, `src/rag/graph.py`):**
+  - 11종 초간결 2줄 되묻기 규칙 추가: `CLARIFY-HYPOGLYCEMIA`(저혈당), `CLARIFY-EYE-TRAUMA`(안외상), `CLARIFY-HEAT-ILLNESS`(온열질환), `CLARIFY-PEDIATRIC-FEVER`(소아 발열), `CLARIFY-BITES-STINGS`(동물·곤충 물림), `CLARIFY-BLEEDING`(단순 출혈·상처), `CLARIFY-FRACTURE`(골절), `CLARIFY-HEAD-TRAUMA`(두부외상), `CLARIFY-COLD-INJURY`(한랭손상), `CLARIFY-DENTAL-TRAUMA`(치아외상), `CLARIFY-ASTHMA`(천식 발작).
+  - `assess_triage()`에서 되묻기 매칭 시 해당 `situation`을 `detected_situations`에 자동 포함해 하단 대형 1탭 선택 버튼과 즉시 연동되도록 보장.
+  - 모든 규칙에 `skip_if_contains`를 정교화해 방법 질문이나 핵심 조건이 이미 포함된 질문에는 불필요한 되묻기가 발생하지 않도록 보호(`"벌"`→`"벌에"/"말벌"/"꿀벌"`, `"개"`→`"개에"/"강아지"` 등 1음절 오매칭 방지).
+- **검증 결과:**
+  - `pytest tests -q`: **175 / 175 PASS (100%)** (신규 11종 되묻기 + 8종 비과잉 되묻기 검증 19건 추가).
+
+---
+
+### ADR-43. 40개 라이브 응급의학 임상 정확성 시뮬레이션 및 7대 정밀도 보완
+- **배경:**
+  - 응급의학 앱으로서 전체 25종 공식 프로토콜의 핵심 수치·119 판정·절대 금기·출처와 오타·사투리·패닉·복합응급·멀티턴·경계 안전을 실제 가동 서버(`gpt-6-luna` + ChromaDB)에서 End-to-End로 전수 시뮬레이션(`scripts/run_clinical_simulation.py`)함.
+- **1차 시뮬레이션(37/40, 92.5%)에서 발굴·즉시 수정한 7대 정밀도 결함 (`data/raw/internal/emergency_protocols.json`):**
+  1. `머리를 부딪히고 구토` → `RF-10`에 `co_triggers` (`["머리","구토"]` 등) 보강으로 조사 변형 누락 해소.
+  2. `저혈당` 되묻기 후 `의식이 흐리고 삼키질 못해요` → `RF-11`에 `co_triggers` (`["저혈당","의식 흐"]`, `["저혈당","삼키질"]` 등) 보강.
+  3. `개방성 골절(뼈 노출)`·`열사병 의식 흐림` → `RF-14` 신설 및 `RF-02` 보강으로 즉시 119(`critical_119`) 격상.
+  4. `세제·화학 약품이 눈에 들어갔어요` → `RF-09`에 화학물질 안외상 `co_triggers` 추가 + `PROTO-BURNS`/`PROTO-POISONING`에 `exclude_if_contains: ["눈에", "안구"]`로 `eye_trauma` 100% 순도 확보.
+  5. `생후 8개월 아기가 음식물이...` → `PROTO-BITES` `["개","물"]` 오매칭을 `["개에","물"]`, `["강아지","물"]`로 정밀화.
+  6. `천식 발작` → `PROTO-SEIZURE` `exclude_if_contains: ["천식 발작", "공황 발작"]`으로 경련 오매칭 차단.
+  7. `벌에 쏘이고 얼굴과 입술이 부었어요` → `PROTO-ANAPHYLAXIS` `["입술","부"]`, `["얼굴","부"]` 보강(손등 국소 붓기 `call_119=False` 회귀 검증 유지).
+- **최종 검증 결과:**
+  - `pytest tests -q`: **175 / 175 PASS (100%)**
+  - `python scripts/run_clinical_simulation.py`: **40 / 40 PASS (100.0%, 129.8s)** (`data/processed/clinical_simulation_summary.json` 저장)
+  - `cd mobile && flutter analyze --no-pub && flutter test --no-pub`: **0 issues · 10 / 10 PASS**

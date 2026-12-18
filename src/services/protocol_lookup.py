@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 import json
 from pathlib import Path
+import re
 from typing import Any
 
 from config.settings import PROJECT_ROOT
@@ -70,8 +71,169 @@ def load_emergency_protocols(
     return json.loads(target.read_text(encoding="utf-8"))
 
 
+# 패닉 상황의 한국어 오타·받침 누락·구어/사투리 0ms 결정론적 정규화 사전 (ADR-37)
+_TYPO_AND_DIALECT_REPLACEMENTS: tuple[tuple[str, str], ...] = (
+    # 호흡·심정지 오타
+    ("숨안숴", "숨안쉬"),
+    ("숨 안 숴", "숨 안 쉬"),
+    ("숨이안숴", "숨이안쉬"),
+    ("숨이 안 숴", "숨이 안 쉬"),
+    ("숨을안숴", "숨을안쉬"),
+    ("숨을 안 숴", "숨을 안 쉬"),
+    ("안숴", "안쉬"),
+    ("안 숴", "안 쉬"),
+    ("못숴", "못쉬"),
+    ("못 숴", "못 쉬"),
+    ("슴이안", "숨이안"),
+    ("슴이 안", "숨이 안"),
+    ("슴을안", "숨을안"),
+    ("슴을 안", "숨을 안"),
+    ("슴안", "숨안"),
+    ("슴 안", "숨 안"),
+    ("심페", "심폐"),
+    ("심폐소생슬", "심폐소생술"),
+    ("가슴아박", "가슴압박"),
+    # 출혈·지혈 오타 및 사투리
+    ("안멈쳐", "안멈춰"),
+    ("안 멈쳐", "안 멈춰"),
+    ("안멈처", "안멈춰"),
+    ("안 멈처", "안 멈춰"),
+    ("멈쳐지", "멈추지"),
+    ("멈처지", "멈추지"),
+    ("안 그쳐", "안 멈춰"),
+    ("안그쳐", "안멈춰"),
+    ("지열이안", "지혈이안"),
+    ("지열이 안", "지혈이 안"),
+    ("지열 방법", "지혈 방법"),
+    ("출열", "출혈"),
+    ("피가 마이", "피가 많이"),
+    ("피가 겁나", "피가 많이"),
+    ("피가 엄청", "피가 많이"),
+    # 기도폐쇄·화상·실신·외상·알레르기·신경계 오타 및 사투리
+    ("걸렷", "걸렸"),
+    ("막혓", "막혔"),
+    ("빠졋", "빠졌"),
+    ("쓰러졋", "쓰러졌"),
+    ("부러졋", "부러졌"),
+    ("찢어졋", "찢어졌"),
+    ("찢어젓", "찢어졌"),
+    ("찟어", "찢어"),
+    ("베엿", "베였"),
+    ("데엿", "데였"),
+    ("데엇", "데었"),
+    ("부엇", "부었"),
+    ("입엇", "입었"),
+    ("다쳣", "다쳤"),
+    ("마셧", "마셨"),
+    ("삼켯", "삼켰"),
+    ("화산입", "화상입"),
+    ("화산 입", "화상 입"),
+    ("물짇", "물집"),
+    ("아나필락시수", "아나필락시스"),
+    ("아나필라시스", "아나필락시스"),
+    ("하임리법", "하임리히"),
+    ("에피네프림", "에피네프린"),
+    ("경년", "경련"),
+    ("뇌줄중", "뇌졸중"),
+    ("뇌졸증", "뇌졸중"),
+    ("심근경삭", "심근경색"),
+    ("저열당", "저혈당"),
+    # 사투리 구어 표준화
+    ("까무라", "까무러"),
+    ("쓰러지뿌", "쓰러졌"),
+    ("막히뿌", "막혔"),
+    ("걸리뿌", "걸렸"),
+    ("째뿌", "터뜨려"),
+)
+
+_HEIMLICH_TYPO_RE = re.compile(r"하임리(?!히)")
+_JAMO_CHAR_RE = re.compile(r"[ㄱ-ㅎㅏ-ㅣ]")
+
+# 0ms 규칙에 걸리지 않은 희귀 사투리·자모 깨짐·패닉 발화에서만 조건부 경량 LLM 정규화를 발동하기 위한 힌트
+_DIALECT_OR_SLUR_CUES: tuple[str, ...] = (
+    "부렀",
+    "뿌따",
+    "뿌네",
+    "하이소",
+    "하소",
+    "하입시더",
+    "허요",
+    "랑께",
+    "아부지",
+    "어무니",
+    "할매",
+    "할배",
+    "얼라",
+    "아그",
+    "억수로",
+    "디게",
+    "겁나",
+    "마이 ",
+    "콱 ",
+    "시커멓",
+    "퍼렇",
+    "퍼래",
+    "축늘어",
+)
+
+# 증상 단어 없이 패닉·도움 요청만 외치는 발화 감지용 (비유 OOD 단서가 없을 때만 발동)
+_PANIC_ONLY_CUES: tuple[str, ...] = (
+    "어떡해",
+    "어떻게 해",
+    "어떻게해",
+    "어쩌지",
+    "도와주세요",
+    "도와줘",
+    "살려주세요",
+    "큰일났",
+    "큰일 났",
+    "빨리요",
+    "급해요",
+    "위급해요",
+    "구해주세요",
+    "119 불러",
+)
+
+
+def _repair_common_typos(text: str) -> str:
+    """패닉 상황에서 흔한 오타·받침 누락·대표 사투리를 0ms 규칙으로 표준 응급 표현으로 정규화합니다."""
+    repaired = " ".join((text or "").strip().split())
+    if not repaired:
+        return ""
+    for wrong, right in _TYPO_AND_DIALECT_REPLACEMENTS:
+        if wrong in repaired:
+            repaired = repaired.replace(wrong, right)
+    if "하임리" in repaired:
+        repaired = _HEIMLICH_TYPO_RE.sub("하임리히", repaired)
+    return repaired
+
+
+def normalize_field_query(text: str) -> str:
+    """현장 오타·사투리 정규화 결과를 반환합니다(원문이 이미 표준이면 그대로 유지)."""
+    return _repair_common_typos(text)
+
+
+def needs_llm_dialect_normalization(query: str) -> bool:
+    """0ms 규칙 매칭에 실패한 질의 중 사투리·자모 깨짐·패닉 오타로 의심되는 경우만 선별합니다."""
+    raw = (query or "").strip()
+    if len(raw) < 4:
+        return False
+    if _JAMO_CHAR_RE.search(raw):
+        # 단순 웃음('ㅋㅋ', 'ㅎㅎ')만 있는 경우는 제외
+        stripped_laugh = re.sub(r"[ㅋㅎ]+", "", raw)
+        if _JAMO_CHAR_RE.search(stripped_laugh):
+            return True
+    lowered = raw.lower()
+    if any(cue in lowered for cue in _DIALECT_OR_SLUR_CUES):
+        return True
+    if "!!" in raw or "ㅠㅠ" in raw or "ㅜㅜ" in raw:
+        return True
+    return False
+
+
 def _normalize_text(text: str) -> str:
-    return " ".join((text or "").strip().lower().split())
+    repaired = _repair_common_typos(text)
+    return " ".join(repaired.lower().split())
 
 
 def _compact_text(text: str) -> str:
@@ -383,14 +545,16 @@ def check_clarification_needed(
     if patient_context:
         context_text = " ".join(str(v) for v in patient_context.values() if v).lower()
     combined = f"{norm} {context_text}".strip()
+    compact = norm.replace(" ", "")
+    combined_compact = combined.replace(" ", "")
 
     for rule in data.get("clarification_rules", []):
         triggers = [str(t).lower() for t in rule.get("trigger_keywords", [])]
-        if not any(t and t in norm for t in triggers):
+        if not any(t and _matches_phrase(norm, compact, t) for t in triggers):
             continue
 
         skip_words = [str(s).lower() for s in rule.get("skip_if_contains", [])]
-        if any(s and s in combined for s in skip_words):
+        if any(s and _matches_phrase(combined, combined_compact, s) for s in skip_words):
             continue
 
         return ClarificationPrompt(
@@ -398,6 +562,24 @@ def check_clarification_needed(
             situation=str(rule.get("situation") or ""),
             question=str(rule.get("clarify_question") or ""),
             immediate_safety_note=str(rule.get("immediate_safety_note") or ""),
+        )
+    return None
+
+
+def detect_panic_without_symptom(query: str) -> ClarificationPrompt | None:
+    """증상 키워드 없이 패닉·도움 요청만 외친 경우 119 안내 + 증상 버튼 구제 프롬프트를 반환합니다."""
+    if not query or has_figurative_ood_signal(query):
+        return None
+    norm = _normalize_text(query)
+    if not norm:
+        return None
+    compact = norm.replace(" ", "")
+    if any(_matches_phrase(norm, compact, cue) for cue in _PANIC_ONLY_CUES):
+        return ClarificationPrompt(
+            rule_id="PANIC-RESCUE",
+            situation="panic_rescue",
+            question="위급하면 먼저 119에 전화하고, 아래 증상을 눌러주세요.",
+            immediate_safety_note="",
         )
     return None
 
@@ -433,9 +615,16 @@ def assess_triage(
             patient_context=patient_context,
             protocols_data=data,
         )
+        if clarification is not None and clarification.situation and clarification.situation not in situations:
+            situations.append(clarification.situation)
+        if clarification is None and not matched:
+            clarification = detect_panic_without_symptom(query)
+            if clarification is not None and "panic_rescue" not in situations:
+                situations.append("panic_rescue")
 
-    call_119 = bool(red_flags) or any(bool(p.get("call_119")) for p in matched[:1])
-    if red_flags or any(p.get("emergency_level") == "critical_119" for p in matched[:1]):
+    is_panic_rescue = clarification is not None and clarification.rule_id == "PANIC-RESCUE"
+    call_119 = is_panic_rescue or bool(red_flags) or any(bool(p.get("call_119")) for p in matched[:1])
+    if is_panic_rescue or red_flags or any(p.get("emergency_level") == "critical_119" for p in matched[:1]):
         level = "critical_119"
     elif matched and any(p.get("emergency_level") == "urgent" for p in matched[:1]):
         level = "urgent"
@@ -451,6 +640,341 @@ def assess_triage(
         matched_protocols=matched,
         detected_situations=situations,
     )
+
+
+# 상황별 다음 예상 증상·구체 처치 확인 버튼 사전 — 전체 25종 공식 프로토콜 100% 커버 (0ms / ₩0, ADR-37/39)
+# category: "worsen"(위급 악화·전환) | "action"(구체 처치 단계) | "caution"(금기·판단 확인)
+_SITUATION_FOLLOWUPS: dict[str, list[dict[str, Any]]] = {
+    "panic_rescue": [
+        {"label": "의식·반응 없음", "query": "환자가 의식이 없고 반응이 없어요", "urgent": True, "category": "worsen"},
+        {"label": "숨을 안 쉬어요", "query": "숨을 안 쉬어요. 심폐소생술 방법 알려주세요", "urgent": True, "category": "worsen"},
+        {"label": "목에 뭐가 걸림", "query": "목에 음식이 걸려서 숨을 못 쉬어요", "urgent": True, "category": "worsen"},
+        {"label": "피가 안 멈춰요", "query": "피가 멈추지 않고 계속 나요", "urgent": True, "category": "worsen"},
+        {"label": "숨쉬기 힘듦·부종", "query": "갑자기 숨쉬기 힘들고 얼굴과 목이 부어요", "urgent": True, "category": "worsen"},
+        {"label": "화상·외상", "query": "화상을 입거나 크게 다쳤어요", "urgent": False, "category": "action"},
+    ],
+    "cpr": [
+        {"label": "AED 도착했어요", "query": "자동심장충격기(AED)가 도착했는데 어떻게 사용하나요?", "urgent": True, "category": "action"},
+        {"label": "가슴압박 위치·깊이", "query": "성인 가슴압박 정확한 손 위치와 깊이, 분당 속도를 알려주세요", "urgent": False, "category": "action"},
+        {"label": "인공호흡 꼭 해야 하나요?", "query": "인공호흡을 못 하겠는데 가슴압박만 계속해도 되나요?", "urgent": False, "category": "caution"},
+        {"label": "호흡이 돌아왔어요", "query": "심폐소생술 도중 환자가 정상 호흡을 회복했는데 다음엔 어떻게 하나요?", "urgent": False, "category": "action"},
+        {"label": "소아·영아 환자예요", "query": "환자가 어린 아이나 1세 미만 영아일 때 심폐소생술 방법 알려주세요", "urgent": True, "category": "action"},
+    ],
+    "choking": [
+        {"label": "의식을 잃고 쓰러짐", "query": "목에 걸린 환자가 갑자기 의식을 잃고 쓰러졌어요", "urgent": True, "category": "worsen"},
+        {"label": "1세 미만 아기예요", "query": "환자가 1세 미만 영아인데 목에 뭐가 걸렸어요", "urgent": True, "category": "action"},
+        {"label": "기침·말을 못 해요", "query": "의식은 있는데 기침을 못 하고 숨을 못 쉬어요", "urgent": True, "category": "worsen"},
+        {"label": "스스로 기침해요", "query": "의식이 있고 스스로 기침은 할 수 있어요", "urgent": False, "category": "caution"},
+        {"label": "손가락으로 빼도 되나", "query": "입안에 안 보이는데 손가락을 넣어 이물질을 빼내도 되나요?", "urgent": False, "category": "caution"},
+    ],
+    "bleeding": [
+        {"label": "거즈에 피가 계속 배어나옴", "query": "거즈로 눌러도 피가 계속 배어 나오는데 어떻게 하나요?", "urgent": True, "category": "worsen"},
+        {"label": "창백하고 어지러움(쇼크)", "query": "출혈 환자가 창백하고 어지러우며 식은땀을 흘려요", "urgent": True, "category": "worsen"},
+        {"label": "유리·못이 박혀있음", "query": "상처에 유리나 날카로운 이물질이 박혀 있는데 빼도 되나요?", "urgent": True, "category": "caution"},
+        {"label": "지혈 후 세척·소독법", "query": "지혈이 된 뒤 물로 씻거나 소독약(빨간약)을 발라도 되나요?", "urgent": False, "category": "action"},
+        {"label": "팔다리 끈으로 묶어도 되나", "query": "피가 안 멈출 때 지혈대처럼 팔다리를 끈으로 묶어야 하나요?", "urgent": False, "category": "caution"},
+    ],
+    "anaphylaxis": [
+        {"label": "숨쉬기 더 힘들고 목 조임", "query": "점점 숨쉬기 힘들고 목이 조이는 것 같아요", "urgent": True, "category": "worsen"},
+        {"label": "입술·목 부종이 더 심해짐", "query": "입술과 얼굴, 목 부종이 점점 심해지고 있어요", "urgent": True, "category": "worsen"},
+        {"label": "에피네프린 자가주사기 사용법", "query": "에피네프린 자가주사기가 있는데 어느 부위에 어떻게 주사하나요?", "urgent": True, "category": "action"},
+        {"label": "어지럽고 쓰러지려 함", "query": "어지럽고 창백하며 의식이 흐려지려고 해요", "urgent": True, "category": "worsen"},
+        {"label": "앉힐까요 눕힐까요?", "query": "아나필락시스 환자는 앉아 있는 게 좋나요 누워 있는 게 좋나요?", "urgent": False, "category": "action"},
+    ],
+    "burns": [
+        {"label": "물집이 생겼는데 터뜨려도 되나", "query": "화상 부위에 물집이 생겼는데 터뜨려도 되나요?", "urgent": False, "category": "caution"},
+        {"label": "옷·반지가 피부에 붙음", "query": "화상 부위에 옷이 달라붙어 있고 반지도 끼어 있는데 어떻게 하나요?", "urgent": False, "category": "action"},
+        {"label": "얼굴·손·넓은 부위 화상", "query": "얼굴이나 손에 화상을 입었고 범위가 넓어요", "urgent": True, "category": "worsen"},
+        {"label": "전기·화학 약품 화상", "query": "전기나 화학 약품에 의한 화상이에요", "urgent": True, "category": "worsen"},
+        {"label": "얼음·연고 발라도 되나요?", "query": "화상 부위에 얼음을 대거나 치약·연고를 발라도 되나요?", "urgent": False, "category": "caution"},
+    ],
+    "syncope": [
+        {"label": "의식·호흡 없음 (CPR 시작)", "query": "반응이 없고 숨을 안 쉬어요", "urgent": True, "category": "worsen"},
+        {"label": "숨은 쉬는데 의식 없음 (회복자세)", "query": "호흡은 정상인데 의식이 없어요. 회복 자세 방법 알려주세요", "urgent": True, "category": "action"},
+        {"label": "의식이 돌아왔어요", "query": "의식이 돌아왔는데 물 마시거나 바로 일어나도 되나요?", "urgent": False, "category": "caution"},
+        {"label": "경련·몸 떨림 동반", "query": "쓰러진 뒤 몸을 떨며 경련을 해요", "urgent": True, "category": "worsen"},
+    ],
+    "seizure": [
+        {"label": "5분 넘게 경련이 안 멈춤", "query": "경련이 5분 넘게 멈추지 않고 계속돼요", "urgent": True, "category": "worsen"},
+        {"label": "경련 후 숨 안 쉬고 무반응", "query": "경련이 멈췄는데 의식이 없고 숨을 안 쉬어요", "urgent": True, "category": "worsen"},
+        {"label": "입에 수건·손가락 넣어도 되나", "query": "혀를 깨물까 봐 입에 수건이나 물체를 넣어도 되나요?", "urgent": False, "category": "caution"},
+        {"label": "처음 발생한 발작이에요", "query": "평소 지병 없이 처음으로 경련 발작을 일으켰어요", "urgent": True, "category": "worsen"},
+    ],
+    "stroke": [
+        {"label": "의식이 점점 흐려져요", "query": "환자 의식이 점점 흐려지고 반응이 없어요", "urgent": True, "category": "worsen"},
+        {"label": "물·청심환·약 먹여도 되나요?", "query": "뇌졸중 의심 환자에게 물이나 청심환, 약을 먹여도 되나요?", "urgent": False, "category": "caution"},
+        {"label": "구급대 오기 전 자세", "query": "119 구급대 도착 전 어떤 자세로 기다려야 하나요?", "urgent": False, "category": "action"},
+        {"label": "직접 운전해서 가도 되나요?", "query": "가까운 병원에 직접 차로 데려가도 되나요?", "urgent": False, "category": "caution"},
+    ],
+    "chest_pain": [
+        {"label": "갑자기 쓰러지고 숨 안 쉼", "query": "가슴통증 환자가 갑자기 쓰러져서 숨을 안 쉬어요", "urgent": True, "category": "worsen"},
+        {"label": "식은땀·어깨·턱 통증 확산", "query": "가슴이 조이면서 식은땀이 나고 왼쪽 팔이나 턱까지 아파요", "urgent": True, "category": "worsen"},
+        {"label": "니트로글리세린·아스피린 복용", "query": "평소 처방받은 니트로글리세린이나 아스피린을 먹어도 되나요?", "urgent": False, "category": "caution"},
+        {"label": "구급대 대기 중 자세", "query": "가슴통증 환자는 눕혀야 하나요 앉혀야 하나요?", "urgent": False, "category": "action"},
+    ],
+    "heart_attack": [
+        {"label": "갑자기 쓰러지고 숨 안 쉼", "query": "가슴통증 환자가 갑자기 쓰러져서 숨을 안 쉬어요", "urgent": True, "category": "worsen"},
+        {"label": "식은땀·호흡곤란 동반", "query": "가슴이 조이면서 식은땀이 나고 숨이 차요", "urgent": True, "category": "worsen"},
+        {"label": "처방약 복용 문의", "query": "평소 처방받은 니트로글리세린이나 아스피린을 먹어도 되나요?", "urgent": False, "category": "caution"},
+    ],
+    "fracture": [
+        {"label": "뼈가 피부 밖으로 노출·출혈", "query": "뼈가 피부 밖으로 튀어나오고 피가 나요", "urgent": True, "category": "worsen"},
+        {"label": "손발 저림·감각 없음·창백", "query": "다친 부위 아래가 저리고 감각이 없으며 차가워요", "urgent": True, "category": "worsen"},
+        {"label": "주변 물건으로 부목 고정법", "query": "신문지나 판자 등 주변 물건으로 부목 고정하는 방법을 알려주세요", "urgent": False, "category": "action"},
+        {"label": "휘어진 뼈 맞춰도 되나요?", "query": "변형된 뼈를 억지로 잡아당겨 맞춰야 하나요?", "urgent": False, "category": "caution"},
+    ],
+    "dislocation": [
+        {"label": "손가락 저림·감각 저하", "query": "탈구된 팔 아래 손가락이 저리고 감각이 없어요", "urgent": True, "category": "worsen"},
+        {"label": "삼각건·수건 고정 방법", "query": "탈구된 어깨를 병원 가기 전 수건으로 어떻게 고정하나요?", "urgent": False, "category": "action"},
+        {"label": "빠진 어깨 끼워 맞춰도 되나", "query": "빠진 어깨를 직접 잡아당겨서 끼워 맞춰도 되나요?", "urgent": False, "category": "caution"},
+    ],
+    "head_trauma": [
+        {"label": "반복 구토·점점 심한 두통", "query": "머리를 부딪힌 뒤 구토하고 두통이 심해져요", "urgent": True, "category": "worsen"},
+        {"label": "자꾸 졸려하고 의식 흐림", "query": "자꾸 졸려하고 불러도 반응이 느려져요", "urgent": True, "category": "worsen"},
+        {"label": "두피 출혈 압박 방법", "query": "머리에서 피가 나는데 강하게 눌러도 되나요?", "urgent": False, "category": "action"},
+        {"label": "24~48시간 관찰 기준·진통제", "query": "머리 부딪힌 뒤 진통제를 먹어도 되나요? 며칠 관찰해야 하나요?", "urgent": False, "category": "caution"},
+    ],
+    "drowning": [
+        {"label": "호흡 없음 (인공호흡+CPR)", "query": "물에서 꺼냈는데 호흡이 없어요. 인공호흡과 CPR 순서를 알려주세요", "urgent": True, "category": "worsen"},
+        {"label": "배 눌러 물 빼도 되나요?", "query": "폐에 들어간 물을 빼려고 배를 누르거나 흔들어야 하나요?", "urgent": False, "category": "caution"},
+        {"label": "의식 있고 추워서 떨어요", "query": "의식과 호흡은 돌아왔는데 몸이 차갑고 떨어요", "urgent": False, "category": "action"},
+        {"label": "다이빙·추락(목 부상 의심)", "query": "다이빙하다 다쳐서 목이나 척추 부상이 의심돼요", "urgent": True, "category": "worsen"},
+    ],
+    "asthma": [
+        {"label": "흡입기 써도 호전 없음", "query": "천식 흡입기를 썼는데도 숨쉬기가 계속 힘들어요", "urgent": True, "category": "worsen"},
+        {"label": "말 못 하고 입술이 파래짐", "query": "말을 이어가기 어렵고 입술이 파래지고 있어요", "urgent": True, "category": "worsen"},
+        {"label": "숨쉬기 편한 자세(앉기 vs 눕기)", "query": "천식 발작 때 눕혀야 하나요 앉혀야 하나요?", "urgent": False, "category": "action"},
+        {"label": "스페이서·흡입기 사용법", "query": "응급 흡입기와 스페이서는 어떻게 사용하나요?", "urgent": False, "category": "action"},
+    ],
+    "hypoglycemia": [
+        {"label": "의식이 흐리고 삼키지 못함", "query": "저혈당 환자가 의식이 없고 삼키질 못해요", "urgent": True, "category": "worsen"},
+        {"label": "의식 있음 (뭘 얼마나 먹이나요?)", "query": "의식은 있는데 식은땀이 나고 손이 떨려요. 주스나 사탕 얼마나 먹여야 하나요?", "urgent": False, "category": "action"},
+        {"label": "초콜릿·아이스크림 줘도 되나", "query": "저혈당에 초콜릿이나 아이스크림을 먹여도 되나요?", "urgent": False, "category": "caution"},
+        {"label": "15분 뒤에도 회복 안 됨", "query": "당분을 먹이고 15분 쉬었는데도 증상이 안 나아져요", "urgent": True, "category": "worsen"},
+    ],
+    "poisoning": [
+        {"label": "억지로 토하게 해도 되나요?", "query": "독극물을 마셨는데 억지로 토하게 해도 되나요?", "urgent": True, "category": "caution"},
+        {"label": "물이나 우유를 먹여도 되나요?", "query": "세제나 락스를 마셨는데 물이나 우유를 먹여도 되나요?", "urgent": True, "category": "caution"},
+        {"label": "의식 저하·호흡곤란 발생", "query": "의식이 흐려지고 숨쉬기 힘들어해요", "urgent": True, "category": "worsen"},
+        {"label": "119에 전달할 용기 정보", "query": "119 구급대 도착 전 무엇을 챙겨 두어야 하나요?", "urgent": False, "category": "action"},
+    ],
+    "heat_illness": [
+        {"label": "의식 흐림·헛소리·경련(열사병)", "query": "더위 먹은 환자가 의식이 흐리고 헛소리를 하거나 쓰러졌어요", "urgent": True, "category": "worsen"},
+        {"label": "체온 빠르게 낮추는 방법", "query": "그늘로 옮긴 뒤 체온을 가장 빠르게 낮추는 방법을 알려주세요", "urgent": False, "category": "action"},
+        {"label": "물·이온음료 먹여도 되나요?", "query": "온열질환 환자에게 물이나 이온음료를 먹여도 되나요?", "urgent": False, "category": "caution"},
+    ],
+    "cold_injury": [
+        {"label": "의식 혼미·말 어눌·심한 오한", "query": "저체온증 환자가 의식이 혼미하고 말이 어눌해요", "urgent": True, "category": "worsen"},
+        {"label": "동상 부위 문지르거나 불 쬐기", "query": "동상 걸린 손발을 세게 문지르거나 난로에 쬐어도 되나요?", "urgent": False, "category": "caution"},
+        {"label": "젖은 옷 제거·보온 순서", "query": "저체온증 환자를 안전하게 따뜻하게 하는 순서를 알려주세요", "urgent": False, "category": "action"},
+    ],
+    "shock": [
+        {"label": "의식·호흡이 없어졌어요", "query": "쇼크 환자가 반응이 없고 숨을 안 쉬어요", "urgent": True, "category": "worsen"},
+        {"label": "다리 높이기·체온 유지 자세", "query": "쇼크 환자의 다리를 얼마나 올리고 보온은 어떻게 하나요?", "urgent": False, "category": "action"},
+        {"label": "목말라하는데 물 줘도 되나요?", "query": "쇼크 환자가 목마르다고 하는데 물을 마시게 해도 되나요?", "urgent": False, "category": "caution"},
+    ],
+    "sprain": [
+        {"label": "걷지 못하고 심하게 붓고 변형", "query": "발목을 삐었는데 전혀 딛지 못하고 심하게 붓고 모양이 이상해요", "urgent": True, "category": "worsen"},
+        {"label": "냉찜질(RICE) 시간·방법", "query": "삔 부위 얼음찜질은 몇 분 동안 어떻게 해야 하나요?", "urgent": False, "category": "action"},
+        {"label": "온찜질·파스 바로 써도 되나", "query": "접질린 직후에 온찜질이나 마사지를 해도 되나요?", "urgent": False, "category": "caution"},
+    ],
+    "epistaxis": [
+        {"label": "고개를 숙이나요 젖히나요?", "query": "코피 날 때 고개를 앞으로 숙여야 하나요 뒤로 젖혀야 하나요?", "urgent": False, "category": "action"},
+        {"label": "20분 넘게 코피가 안 멈춰요", "query": "코를 20분 이상 눌렀는데도 피가 계속 나고 목으로 넘어가요", "urgent": True, "category": "worsen"},
+        {"label": "코 어느 부위를 눌러야 하나요?", "query": "코피를 멈추려면 콧대 위쪽과 콧망울 중 어디를 잡아야 하나요?", "urgent": False, "category": "action"},
+        {"label": "휴지 솜으로 코 막아도 되나", "query": "코피 날 때 휴지를 뭉쳐서 콧구멍 깊숙이 막아도 되나요?", "urgent": False, "category": "caution"},
+    ],
+    "bites_stings": [
+        {"label": "얼굴 붓고 숨쉬기 힘들어요", "query": "벌에 쏘인 뒤 얼굴과 목이 붓고 숨쉬기가 힘들어요", "urgent": True, "category": "worsen"},
+        {"label": "독사(뱀)에 물렸어요", "query": "뱀에 물렸는데 물린 부위를 어떻게 해야 하나요?", "urgent": True, "category": "worsen"},
+        {"label": "벌침 안전하게 빼는 방법", "query": "피부에 박힌 벌침을 손이나 핀셋으로 뽑아도 되나요?", "urgent": False, "category": "action"},
+        {"label": "입으로 독 빨아내도 되나요?", "query": "뱀에 물린 부위를 입으로 빨아내거나 칼로 째도 되나요?", "urgent": False, "category": "caution"},
+    ],
+    "eye_trauma": [
+        {"label": "화학 약품·세제가 눈에 튐", "query": "세제나 화학 약품이 눈에 들어갔는데 물로 얼마나 씻어야 하나요?", "urgent": True, "category": "action"},
+        {"label": "유리·못·쇳가루가 눈에 박힘", "query": "날카로운 이물질이 눈에 박혀 있는데 빼도 되나요?", "urgent": True, "category": "caution"},
+        {"label": "눈 비비거나 눌러도 되나요?", "query": "눈을 다쳤을 때 안대로 눌러 고정하거나 비벼도 되나요?", "urgent": False, "category": "caution"},
+    ],
+    "pediatric_fever": [
+        {"label": "아이가 눈 돌아가며 경련해요", "query": "열이 나던 아이가 갑자기 몸을 떨며 열성경련을 해요", "urgent": True, "category": "worsen"},
+        {"label": "생후 3개월 미만·축 처짐", "query": "생후 3개월 미만 아기가 열이 나고 축 처지며 숨이 가빠요", "urgent": True, "category": "worsen"},
+        {"label": "찬물·알코올로 닦아도 되나요?", "query": "열 내리려고 아이 몸을 알코올이나 찬물로 닦아도 되나요?", "urgent": False, "category": "caution"},
+        {"label": "수분 보충·옷 입히는 법", "query": "열나는 아이의 옷차림과 수분 보충 방법을 알려주세요", "urgent": False, "category": "action"},
+    ],
+    "dental_trauma": [
+        {"label": "빠진 치아 보관액 (우유·식염수)", "query": "완전히 빠진 앞니를 치과 갈 때까지 어디에 보관해야 하나요?", "urgent": False, "category": "action"},
+        {"label": "치아 뿌리 씻거나 문질러도 되나", "query": "빠진 치아에 흙이 묻었는데 비누나 휴지로 닦아도 되나요?", "urgent": False, "category": "caution"},
+        {"label": "잇몸 대량 출혈·턱 부상 동반", "query": "입안에서 피가 멈추지 않고 턱뼈가 부러진 것 같아요", "urgent": True, "category": "worsen"},
+    ],
+}
+
+# 현재 턴 세부 단계(Sub-Stage)에 따른 맞춤형 후속 버튼 분기 (멀티턴 구체화, ADR-39)
+_SUBSTAGE_RULES: tuple[tuple[str, tuple[str, ...], list[dict[str, Any]]], ...] = (
+    (
+        "aed_stage",
+        ("aed", "자동심장충격기", "심장충격기", "제세동기"),
+        [
+            {"label": "AED 패드 붙이는 위치", "query": "AED 패드 두 개는 가슴 어느 위치에 붙여야 하나요?", "urgent": False, "category": "action"},
+            {"label": "몸에 물기·땀이 있어요", "query": "환자 가슴이 물이나 땀에 젖어 있는데 AED를 붙여도 되나요?", "urgent": False, "category": "caution"},
+            {"label": "전기충격 직후 바로 할 일", "query": "AED 전기충격이 끝난 직후에 가슴압박을 바로 다시 시작하나요?", "urgent": True, "category": "action"},
+            {"label": "호흡이 돌아왔어요", "query": "심폐소생술과 AED 후 환자가 정상 호흡을 회복했어요", "urgent": False, "category": "action"},
+        ],
+    ),
+    (
+        "recovery_stage",
+        ("호흡을 회복", "호흡이 돌아", "의식이 돌아", "숨이 돌아"),
+        [
+            {"label": "회복 자세 취하는 방법", "query": "정상 호흡은 있는데 의식이 덜 깼을 때 회복 자세 방법을 알려주세요", "urgent": False, "category": "action"},
+            {"label": "구토를 하려고 해요", "query": "회복 중에 환자가 구토를 하려고 하는데 어떻게 해야 하나요?", "urgent": True, "category": "worsen"},
+            {"label": "다시 숨을 안 쉬어요!", "query": "회복됐다가 다시 숨을 안 쉬고 반응이 없어요!", "urgent": True, "category": "worsen"},
+            {"label": "물·음료 마셔도 되나요?", "query": "의식이 돌아온 환자에게 물이나 음료를 바로 줘도 되나요?", "urgent": False, "category": "caution"},
+        ],
+    ),
+    (
+        "infant_choking_stage",
+        ("1세 미만", "영아", "아기"),
+        [
+            {"label": "영아 등 두드리기 자세", "query": "1세 미만 영아 기도폐쇄 때 팔에 엎드려 등 두드리는 자세 알려주세요", "urgent": False, "category": "action"},
+            {"label": "두 손가락 가슴 압박 위치", "query": "영아 가슴 밀어내기는 두 손가락을 가슴 어디에 대고 5회 누르나요?", "urgent": False, "category": "action"},
+            {"label": "아기가 의식을 잃었어요!", "query": "목에 걸린 1세 미만 아기가 축 늘어지고 의식을 잃었어요!", "urgent": True, "category": "worsen"},
+            {"label": "복부 밀어내기(하임리히) 금지?", "query": "1세 미만 아기에게 복부 밀어내기(하임리히법)를 절대 하면 안 되나요?", "urgent": False, "category": "caution"},
+        ],
+    ),
+    (
+        "epinephrine_stage",
+        ("에피네프린", "자가주사기", "에피펜"),
+        [
+            {"label": "바지 옷 위로 찔러도 되나요?", "query": "에피네프린 자가주사기를 허벅지 바지 옷 위로 바로 주사해도 되나요?", "urgent": False, "category": "action"},
+            {"label": "주사 후에도 숨이 계속 참", "query": "에피네프린 주사를 맞았는데도 숨이 계속 차고 호전이 없어요", "urgent": True, "category": "worsen"},
+            {"label": "어지럽고 의식이 흐려짐", "query": "환자가 창백하고 어지러우며 의식이 흐려지려고 해요", "urgent": True, "category": "worsen"},
+            {"label": "주사 후 어떤 자세 유지?", "query": "에피네프린 주사 후 환자를 눕혀야 하나요 앉혀야 하나요?", "urgent": False, "category": "action"},
+        ],
+    ),
+    (
+        "burn_blister_stage",
+        ("물집", "수포"),
+        [
+            {"label": "물집이 이미 터져 벗겨짐", "query": "화상 물집이 이미 터져서 피부가 벗겨졌는데 어떻게 덮어두나요?", "urgent": False, "category": "action"},
+            {"label": "찬물 몇 분 이상 식히나요?", "query": "화상 부위를 흐르는 찬물로 정확히 몇 분 이상 식혀야 하나요?", "urgent": False, "category": "action"},
+            {"label": "연고·얼음·바셀린 발라도 되나", "query": "화상 부위에 얼음이나 연고를 발라도 되나요?", "urgent": False, "category": "caution"},
+            {"label": "병원 꼭 가야 하는 화상 기준", "query": "2도 물집 화상이나 손·얼굴 화상은 꼭 병원에 가야 하나요?", "urgent": True, "category": "worsen"},
+        ],
+    ),
+    (
+        "bleeding_soaked_stage",
+        ("배어", "배어나", "거즈로 눌러", "지혈이 안"),
+        [
+            {"label": "피 젖은 거즈 떼고 바꾸나요?", "query": "거즈가 피에 다 젖었는데 떼고 새 거즈로 바꿔야 하나요?", "urgent": False, "category": "caution"},
+            {"label": "팔다리 끈으로 묶어도 되나요?", "query": "피가 안 멈출 때 지혈대처럼 팔다리를 끈으로 묶어야 하나요?", "urgent": False, "category": "caution"},
+            {"label": "창백·식은땀·어지럼증(쇼크)", "query": "피를 많이 흘린 환자가 창백하고 식은땀을 흘리며 어지러워해요", "urgent": True, "category": "worsen"},
+            {"label": "지혈 후 상처 세척·소독법", "query": "출혈이 멈춘 뒤 물로 씻거나 소독약을 발라도 되나요?", "urgent": False, "category": "action"},
+        ],
+    ),
+)
+
+_DEFAULT_FOLLOWUPS: list[dict[str, Any]] = [
+    {"label": "의식·호흡이 없어짐", "query": "방금 환자가 의식을 잃고 숨을 안 쉬어요!", "urgent": True, "category": "worsen"},
+    {"label": "증상이 점점 심해짐", "query": "증상이 점점 더 심해지고 있어요. 즉시 119를 불러야 하나요?", "urgent": True, "category": "worsen"},
+    {"label": "절대 하면 안 되는 금기", "query": "이 상황에서 절대 하면 안 되는 금기사항과 주의점을 알려주세요", "urgent": False, "category": "caution"},
+]
+
+
+def _already_asked_followup(item: dict[str, Any], recent_user_texts: list[str]) -> bool:
+    """사용자가 직전 턴들에서 이미 탭하거나 질문한 항목은 중복 노출하지 않도록 필터링합니다."""
+    if not recent_user_texts:
+        return False
+    item_query_norm = _normalize_text(str(item.get("query") or ""))
+    item_label_norm = _normalize_text(str(item.get("label") or ""))
+    item_label_compact = item_label_norm.replace(" ", "").replace("·", "").replace("?", "")
+
+    for raw in recent_user_texts:
+        u_norm = _normalize_text(raw)
+        if not u_norm:
+            continue
+        if item_query_norm and (item_query_norm == u_norm or item_query_norm in u_norm):
+            return True
+        u_compact = u_norm.replace(" ", "")
+        if len(item_label_compact) >= 4 and item_label_compact in u_compact:
+            return True
+    return False
+
+
+def build_suggested_followups(
+    detected_situations: list[str] | None,
+    *,
+    is_ood: bool = False,
+    question: str = "",
+    chat_history: list[dict[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
+    """탐지된 상황과 현재 턴 세부 단계(Sub-Stage)·대화 이력에 맞춰 구체적인 1탭 후속 버튼을 반환합니다."""
+    if is_ood:
+        return []
+
+    situations = [str(s).strip().lower() for s in (detected_situations or []) if str(s).strip()]
+    if "panic_rescue" in situations:
+        return [dict(item) for item in _SITUATION_FOLLOWUPS["panic_rescue"]]
+
+    # 직전 사용자 질문 이력(현재 질문 + 최근 3개 user 턴) 수집
+    recent_user_texts: list[str] = []
+    if question and question.strip():
+        recent_user_texts.append(question.strip())
+    for turn in reversed(chat_history or []):
+        if str(turn.get("role") or "").lower() == "user":
+            content = str(turn.get("content") or "").strip()
+            if content:
+                recent_user_texts.append(content)
+            if len(recent_user_texts) >= 4:
+                break
+
+    merged: list[dict[str, Any]] = []
+    seen_labels: set[str] = set()
+
+    def _add_candidate(item: dict[str, Any]) -> None:
+        label = str(item.get("label") or "")
+        if not label or label in seen_labels:
+            return
+        if _already_asked_followup(item, recent_user_texts):
+            return
+        seen_labels.add(label)
+        merged.append(dict(item))
+
+    # 1) 현재 질문의 세부 단계(예: AED 도착, 호흡 회복, 영아 기도폐쇄, 에피네프린 주사, 물집, 거즈 배어나옴) 우선 분기
+    cur_norm = _normalize_text(question)
+    cur_compact = cur_norm.replace(" ", "")
+    if cur_norm:
+        for stage_name, cues, stage_items in _SUBSTAGE_RULES:
+            # 영아 기도폐쇄 분기는 choking 맥락일 때만 적용
+            if stage_name == "infant_choking_stage" and "choking" not in situations:
+                continue
+            if any(_matches_phrase(cur_norm, cur_compact, cue) for cue in cues):
+                for item in stage_items:
+                    _add_candidate(item)
+                break
+
+    # 2) 탐지된 상황별 구체 후속 버튼 채우기 (복합 증상은 상위 2개 상황에서 균형 조합)
+    if len(merged) < 4:
+        if len(situations) >= 2:
+            for sit in situations[:2]:
+                added_for_sit = 0
+                for item in _SITUATION_FOLLOWUPS.get(sit, []):
+                    before = len(merged)
+                    _add_candidate(item)
+                    if len(merged) > before:
+                        added_for_sit += 1
+                    if added_for_sit >= 2 or len(merged) >= 4:
+                        break
+        elif len(situations) == 1:
+            for item in _SITUATION_FOLLOWUPS.get(situations[0], []):
+                _add_candidate(item)
+                if len(merged) >= 4:
+                    break
+
+    if not merged:
+        for item in _DEFAULT_FOLLOWUPS:
+            _add_candidate(item)
+    if not merged:
+        return [dict(item) for item in _DEFAULT_FOLLOWUPS]
+    return merged[:4]
 
 
 def format_protocol_summary_for_prompt(protocols: list[dict[str, Any]], red_flags: list[RedFlagMatch]) -> str:

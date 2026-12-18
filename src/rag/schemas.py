@@ -71,9 +71,9 @@ class UserQuery(BaseModel):
         default_factory=dict,
         description="세션별 환자·상황 컨텍스트(예: age_group, conditions, allergies)",
     )
-    chat_history: list[dict[str, str]] = Field(
+    chat_history: list[dict[str, Any]] = Field(
         default_factory=list,
-        description="최근 대화 이력([{role, content}, ...])",
+        description="최근 대화 이력([{role, content, ...}, ...])",
     )
 
     @field_validator("question")
@@ -107,6 +107,9 @@ class QAResponse(BaseModel):
     contraindications: list[str] = Field(
         default_factory=list, description="정형 프로토콜 기반 핵심 금기사항 목록"
     )
+    suggested_followups: list[dict[str, Any]] = Field(
+        default_factory=list, description="상황별 1탭 예측 후속 증상·확인 버튼 목록"
+    )
     route_taken: str = Field(
         default="rag", description="실행 경로(ood_block | clarify | rag | refuse)"
     )
@@ -131,7 +134,7 @@ class GraphState(BaseModel):
     model_mode: ModelMode = "base"
     model_name: str = "gpt-6-luna"
     patient_context: dict[str, Any] = Field(default_factory=dict)
-    chat_history: list[dict[str, str]] = Field(default_factory=list)
+    chat_history: list[dict[str, Any]] = Field(default_factory=list)
 
     # 트리아지·진입 분기 상태
     multiturn_mode: str = "standalone"  # standalone | clarify_merge | followup_merge | escalation_merge

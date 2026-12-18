@@ -73,12 +73,18 @@ class DeviceVoiceController implements VoiceController {
             encoder: AudioEncoder.opus,
             sampleRate: 16000,
             bitRate: 32000,
+            echoCancel: true,
+            noiseSuppress: true,
+            autoGain: true,
           )
         : const RecordConfig(
             encoder: AudioEncoder.aacLc,
             sampleRate: 16000,
             numChannels: 1,
             bitRate: 32000,
+            echoCancel: true,
+            noiseSuppress: true,
+            autoGain: true,
           );
 
     await _recorder.start(config, path: path);
@@ -156,6 +162,7 @@ class DeviceVoiceController implements VoiceController {
 String sanitizeForKoreanSpeech(
   String markdown, {
   bool call119 = false,
+  bool skipRepeated119Lead = false,
   List<String> redFlags = const [],
 }) {
   var text = markdown;
@@ -178,8 +185,24 @@ String sanitizeForKoreanSpeech(
   text = text.replaceAll(RegExp(r'\.\s*\.+'), '.');
   text = text.replaceAll(RegExp(r'\s{2,}'), ' ').trim();
 
+  // 이미 119가 안내·신고된 세션의 후속 턴에서는 서두의 반복 119 문구를 건너뛰고 바로 처치 단계부터 읽어줍니다 (ADR-38).
+  if (skipRepeated119Lead) {
+    final trimmedLead = text.replaceFirst(
+      RegExp(
+        r'^(?:즉시\s*확인(?:\s*\/\s*119\s*신고\s*기준)?\.?\s*)?(?:지금\s*)?(?:즉시\s*)?119에\s*신고하세요\.?\s*',
+      ),
+      '',
+    ).trim();
+    if (trimmedLead.length >= 15) {
+      text = trimmedLead;
+    }
+  }
+
   final buffer = StringBuffer();
-  if (call119 && !text.startsWith('119') && !text.contains('지금 즉시 119')) {
+  if (call119 &&
+      !skipRepeated119Lead &&
+      !text.startsWith('119') &&
+      !text.contains('지금 즉시 119')) {
     buffer.write('긴급 안내입니다. 지금 즉시 119에 신고하세요. ');
   }
   buffer.write(text);

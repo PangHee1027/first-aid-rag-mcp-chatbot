@@ -240,19 +240,25 @@ class SessionStore:
                     self._latencies_ms = self._latencies_ms[-500:]
             return rec
 
-    def get_chat_history(self, session_id: str) -> list[dict[str, str]]:
+    def get_chat_history(self, session_id: str) -> list[dict[str, Any]]:
         with self._lock:
             rec = self._sessions.get(session_id)
             if rec is None:
                 return []
-            history: list[dict[str, str]] = []
+            history: list[dict[str, Any]] = []
             for t in rec.turns:
-                item: dict[str, str] = {
+                item: dict[str, Any] = {
                     "role": str(t.get("role", "user")),
                     "content": str(t.get("content", "")),
                 }
                 if t.get("route_taken"):
                     item["route_taken"] = str(t["route_taken"])
+                if t.get("emergency_level"):
+                    item["emergency_level"] = str(t["emergency_level"])
+                if "call_119" in t:
+                    item["call_119"] = bool(t["call_119"])
+                if isinstance(t.get("detected_situations"), list):
+                    item["detected_situations"] = [str(s) for s in t["detected_situations"]]
                 history.append(item)
             return history
 

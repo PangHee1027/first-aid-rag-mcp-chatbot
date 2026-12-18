@@ -28,10 +28,13 @@ from src.rag.schemas import (
 )
 from src.services.protocol_lookup import (
     assess_triage,
+    build_suggested_followups,
     format_protocol_summary_for_prompt,
     has_explicit_medical_context,
     has_figurative_ood_signal,
     lookup_protocols,
+    needs_llm_dialect_normalization,
+    normalize_field_query,
 )
 from src.utils.exceptions import (
     ConfigurationError,
@@ -132,6 +135,15 @@ _CLARIFY_CONTENT_HINTS = (
     "확인해 알려주시겠어요?",
     "아래 사항을 알려주시겠어요?",
     "아래 2가지를 알려주시겠어요?",
+    "여부**를 알려주세요.",
+    "확인해 알려주세요.",
+    "있는지 알려주세요.",
+    "있는지** 알려주세요.",
+    "부러졌는지** 알려주세요.",
+    "찔렸는지** 알려주세요.",
+    "얼었는지(동상)** 알려주세요.",
+    "파래지는지** 알려주세요.",
+    "아래 증상을 눌러주세요.",
 )
 
 _FOLLOWUP_CONTINUATION_CUES = (
@@ -172,6 +184,12 @@ _FOLLOWUP_CONTINUATION_CUES = (
     "저 상태",
     "이 상태",
     "이상태",
+    "이거",
+    "이게",
+    "이렇게",
+    "쏟고",
+    "묻고",
+    "때문에",
     "더 심해",
     "더 붓",
     "더 부어",
@@ -216,12 +234,12 @@ _DETERIORATION_ESCALATION_CUES = (
 
 
 def _find_recent_user_and_assistant(
-    chat_history: list[dict[str, str]],
-) -> tuple[str | None, dict[str, str] | None]:
+    chat_history: list[dict[str, Any]],
+) -> tuple[str | None, dict[str, Any] | None]:
     """최근 대화 이력에서 직전 assistant 응답과 그 바로 앞의 유효 user 질문을 찾습니다."""
     if not chat_history:
         return None, None
-    last_assistant: dict[str, str] | None = None
+    last_assistant: dict[str, Any] | None = None
     last_user: str | None = None
 
     for idx in range(len(chat_history) - 1, -1, -1):
@@ -239,7 +257,41 @@ def _find_recent_user_and_assistant(
     return last_user, last_assistant
 
 
-def _is_clarify_assistant_turn(turn: dict[str, str] | None) -> bool:
+def _extract_prev_emergency_state(
+    chat_history: list[dict[str, Any]],
+    *,
+    patient_context: dict[str, Any],
+) -> tuple[bool, set[str]]:
+    """직전 유효 응급 턴의 119 발동 여부와 탐지된 상황 집합을 추출합니다(OOD 턴은 무시)."""
+    prev_user_q, last_assistant = _find_recent_user_and_assistant(chat_history)
+    if not prev_user_q and not last_assistant:
+        return False, set()
+    if last_assistant and str(last_assistant.get("route_taken") or "").lower() == "ood_block":
+        return False, set()
+
+    prev_call_119 = False
+    prev_sits: set[str] = set()
+
+    if last_assistant:
+        if last_assistant.get("call_119") is True or str(last_assistant.get("emergency_level") or "") == "critical_119":
+            prev_call_119 = True
+        raw_sits = last_assistant.get("detected_situations")
+        if isinstance(raw_sits, list):
+            prev_sits.update(str(s).strip().lower() for s in raw_sits if str(s).strip())
+
+    # 테스트 등에서 메타데이터 없이 role/content만 전달된 경우 직전 user 질문 트리아지로 보완
+    if prev_user_q and (not prev_sits or not prev_call_119):
+        prev_triage = assess_triage(prev_user_q, patient_context=patient_context)
+        if not prev_triage.is_ood:
+            if not prev_sits:
+                prev_sits.update(str(s).strip().lower() for s in prev_triage.detected_situations if str(s).strip())
+            if prev_triage.call_119 or prev_triage.emergency_level == "critical_119":
+                prev_call_119 = True
+
+    return prev_call_119, prev_sits
+
+
+def _is_clarify_assistant_turn(turn: dict[str, Any] | None) -> bool:
     if not turn:
         return False
     if str(turn.get("route_taken") or "").lower() == "clarify":
@@ -251,7 +303,7 @@ def _is_clarify_assistant_turn(turn: dict[str, str] | None) -> bool:
 def _resolve_multiturn_query(
     raw_question: str,
     *,
-    chat_history: list[dict[str, str]],
+    chat_history: list[dict[str, Any]],
     patient_context: dict[str, Any],
 ) -> tuple[str, str, bool]:
     """멀티턴 이력(되묻기 후속 답변·후속 질문·상태 악화 전환)을 반영해 트리아지/검색용 질의를 조립합니다.
@@ -319,9 +371,49 @@ def _resolve_multiturn_query(
     return raw_question, "standalone", False
 
 
+_DIALECT_NORMALIZE_SYSTEM_PROMPT = (
+    "당신은 한국어 응급처치 질의 정규화기입니다. "
+    "사투리·급한 오타·자모 깨짐·패닉 구어를 간결한 표준 한국어 응급 증상 문장으로만 바꾸세요. "
+    "비유·농담·일상 비의료 질문이면 is_medical을 false로 반환하세요. "
+    '반드시 JSON만 출력하세요: {"is_medical": true, "normalized": "표준 한국어 문장"}'
+)
+
+
+def _normalize_dialect_with_llm(
+    query: str,
+    llm_client: LLMClientProtocol,
+) -> str | None:
+    """0ms 규칙에 걸리지 않은 희귀 사투리·자모 깨짐 질의만 조건부로 표준 한국어로 보정합니다."""
+    try:
+        raw = llm_client.complete(
+            _DIALECT_NORMALIZE_SYSTEM_PROMPT,
+            f"원문: {query}",
+        )
+    except Exception:  # noqa: BLE001
+        return None
+    if not raw or "{" not in raw:
+        return None
+    try:
+        start = raw.find("{")
+        end = raw.rfind("}")
+        if start < 0 or end <= start:
+            return None
+        parsed = json.loads(raw[start : end + 1])
+    except Exception:  # noqa: BLE001
+        return None
+    if not isinstance(parsed, dict) or parsed.get("is_medical") is not True:
+        return None
+    repaired = " ".join(str(parsed.get("normalized") or "").split()).strip()
+    if len(repaired) < 3:
+        return None
+    return repaired
+
+
 def normalize_query_node(
     state: GraphState,
     *,
+    llm_client: LLMClientProtocol | None = None,
+    enable_llm_grading: bool = True,
     progress_callback: ProgressCallback | None = None,
     triage_callback: TriageCallback | None = None,
 ) -> dict[str, Any]:
@@ -333,7 +425,35 @@ def normalize_query_node(
         chat_history=state.chat_history,
         patient_context=state.patient_context,
     )
+    field_repaired = normalize_field_query(normalized)
+    field_repaired_applied = bool(field_repaired and field_repaired != normalized)
+    if field_repaired_applied:
+        normalized = field_repaired
+
     assessment = assess_triage(normalized, patient_context=state.patient_context)
+
+    trace = list(state.trace_steps)
+    if field_repaired_applied:
+        trace.append("norm_rule(repaired=True)")
+
+    # 0ms 규칙으로 미매칭된 희귀 사투리·자모 깨짐 입력에 한해 조건부 경량 LLM 표준화 폴백
+    if (
+        enable_llm_grading
+        and llm_client is not None
+        and not assessment.is_ood
+        and assessment.clarification is None
+        and not assessment.matched_protocols
+        and not assessment.red_flags
+        and not has_figurative_ood_signal(normalized)
+        and needs_llm_dialect_normalization(normalized)
+    ):
+        llm_repaired = _normalize_dialect_with_llm(normalized, llm_client)
+        if llm_repaired and llm_repaired != normalized:
+            re_assessment = assess_triage(llm_repaired, patient_context=state.patient_context)
+            if not re_assessment.is_ood:
+                normalized = llm_repaired
+                assessment = re_assessment
+                trace.append("norm_llm(repaired=True)")
 
     # 되묻기 후속 답변이거나 진행 중 응급 상황의 상태 악화(의식 소실·무호흡 등)에서는
     # 불필요한 재되묻기 루프를 차단하고 즉시 처치/119 안내로 진행한다.
@@ -357,6 +477,33 @@ def normalize_query_node(
         # 직전 되묻기에 사용자가 추가 정보를 답했다면 무한 되묻기 방지
         clarification = None
 
+    # 동일 응급 에피소드 후속 턴의 Sticky 119 유지 (ADR-40):
+    # 직전 유효 턴이 critical_119였을 때, 완전히 다른 독립 주제로 전환된 경우가 아니라면
+    # 후속 확인 질문("지혈 후 세척법", "회복 자세", "물 먹여도 되나")에서 등급이 urgent/standard로 뚝 떨어지지 않도록 유지한다.
+    if not assessment.is_ood and state.chat_history:
+        prev_call_119, prev_sits = _extract_prev_emergency_state(
+            state.chat_history,
+            patient_context=state.patient_context,
+        )
+        prev_core_sits = prev_sits - {"panic_rescue"}
+        cur_core_sits = {s.strip().lower() for s in detected_situations if s.strip()} - {"panic_rescue"}
+        is_new_disjoint_topic = bool(
+            prev_core_sits
+            and cur_core_sits
+            and not (cur_core_sits & prev_core_sits)
+            and merge_mode == "standalone"
+            and not escalated
+        )
+        if prev_call_119 and not is_new_disjoint_topic:
+            if not call_119 or emergency_level != "critical_119":
+                call_119 = True
+                emergency_level = "critical_119"
+                trace.append("sticky_119(inherited=True)")
+            if not cur_core_sits and prev_core_sits:
+                for sit in sorted(prev_core_sits):
+                    if sit not in detected_situations:
+                        detected_situations.append(sit)
+
     contras: list[str] = []
     for proto in matched_protocols[:2]:
         for item in proto.get("contraindications") or []:
@@ -376,7 +523,6 @@ def normalize_query_node(
             f"{clarification.immediate_safety_note}"
         ).strip()
 
-    trace = list(state.trace_steps)
     trace.append(
         f"triage(level={emergency_level}, ood={assessment.is_ood}, "
         f"clarify={clarification is not None}, protocols={len(matched_protocols)}, "
@@ -1000,6 +1146,8 @@ def build_qa_graph(
         "normalize",
         lambda s: normalize_query_node(
             s,
+            llm_client=llm_client,
+            enable_llm_grading=enable_llm_grading,
             progress_callback=progress_callback,
             triage_callback=triage_callback,
         ),
@@ -1098,6 +1246,8 @@ def _run_without_langgraph(
     state = initial_state.model_copy(
         update=normalize_query_node(
             initial_state,
+            llm_client=llm_client,
+            enable_llm_grading=enable_llm_grading,
             progress_callback=progress_callback,
             triage_callback=triage_callback,
         )
@@ -1227,6 +1377,12 @@ def run_qa_graph(
         answer_text = final_state.answer or resolve_fallback_message(
             InsufficientEvidenceError("빈 응답 생성")
         )
+        suggested_followups = build_suggested_followups(
+            final_state.detected_situations,
+            is_ood=(final_state.route_taken == "ood_block" or final_state.is_ood),
+            question=query.question,
+            chat_history=final_state.chat_history,
+        )
         return QAResponse(
             question=query.question,
             answer=answer_text,
@@ -1239,6 +1395,7 @@ def run_qa_graph(
             detected_situations=final_state.detected_situations,
             red_flags=final_state.red_flags,
             contraindications=final_state.contraindications,
+            suggested_followups=suggested_followups,
             route_taken=final_state.route_taken,
             trace_steps=final_state.trace_steps,
             model_mode=final_state.model_mode,

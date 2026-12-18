@@ -37,6 +37,7 @@ class TriageEventData {
     required this.call119,
     required this.redFlags,
     required this.needsClarification,
+    this.detectedSituations = const [],
     this.elapsedMs,
   });
 
@@ -44,6 +45,7 @@ class TriageEventData {
   final bool call119;
   final List<String> redFlags;
   final bool needsClarification;
+  final List<String> detectedSituations;
   final double? elapsedMs;
 
   factory TriageEventData.fromJson(Map<String, dynamic> json) {
@@ -54,15 +56,56 @@ class TriageEventData {
         flags.add(f.toString());
       }
     }
+    final rawSits = json['detected_situations'];
+    final sits = <String>[];
+    if (rawSits is List) {
+      for (final s in rawSits) {
+        sits.add(s.toString());
+      }
+    }
     return TriageEventData(
       emergencyLevel: (json['emergency_level'] ?? 'standard').toString(),
       call119: json['call_119'] == true,
       redFlags: flags,
       needsClarification: json['needs_clarification'] == true,
+      detectedSituations: sits,
       elapsedMs:
           (json['elapsed_ms'] is num) ? (json['elapsed_ms'] as num).toDouble() : null,
     );
   }
+}
+
+/// 상황별 다음 예상 증상·확인 1탭 버튼 모델 (ADR-37/39).
+class FollowupSuggestion {
+  const FollowupSuggestion({
+    required this.label,
+    required this.query,
+    this.urgent = false,
+    this.category = 'action',
+  });
+
+  final String label;
+  final String query;
+  final bool urgent;
+  final String category; // 'worsen' | 'action' | 'caution'
+
+  factory FollowupSuggestion.fromJson(Map<String, dynamic> json) {
+    return FollowupSuggestion(
+      label: (json['label'] ?? '').toString().trim(),
+      query: (json['query'] ?? '').toString().trim(),
+      urgent: json['urgent'] == true,
+      category: (json['category'] ?? (json['urgent'] == true ? 'worsen' : 'action'))
+          .toString()
+          .trim(),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'label': label,
+        'query': query,
+        'urgent': urgent,
+        'category': category,
+      };
 }
 
 /// FastAPI `QAResponse` 모델.
@@ -78,6 +121,8 @@ class QAResponseModel {
     required this.needsClarification,
     required this.redFlags,
     required this.contraindications,
+    this.detectedSituations = const [],
+    this.suggestedFollowups = const [],
     this.latencyMs,
     this.modelName,
   });
@@ -92,6 +137,8 @@ class QAResponseModel {
   final bool needsClarification;
   final List<String> redFlags;
   final List<String> contraindications;
+  final List<String> detectedSituations;
+  final List<FollowupSuggestion> suggestedFollowups;
   final double? latencyMs;
   final String? modelName;
 
@@ -102,6 +149,18 @@ class QAResponseModel {
       for (final item in rawCites) {
         if (item is Map<String, dynamic>) {
           cites.add(CitationItem.fromJson(item));
+        }
+      }
+    }
+    final rawFollowups = json['suggested_followups'];
+    final followups = <FollowupSuggestion>[];
+    if (rawFollowups is List) {
+      for (final item in rawFollowups) {
+        if (item is Map<String, dynamic>) {
+          final parsed = FollowupSuggestion.fromJson(item);
+          if (parsed.label.isNotEmpty && parsed.query.isNotEmpty) {
+            followups.add(parsed);
+          }
         }
       }
     }
@@ -121,6 +180,8 @@ class QAResponseModel {
       needsClarification: json['needs_clarification'] == true,
       redFlags: strList(json['red_flags']),
       contraindications: strList(json['contraindications']),
+      detectedSituations: strList(json['detected_situations']),
+      suggestedFollowups: followups,
       latencyMs:
           (json['latency_ms'] is num) ? (json['latency_ms'] as num).toDouble() : null,
       modelName: json['model_name']?.toString(),
@@ -218,6 +279,16 @@ class ChatTurn {
 
   List<String> get redFlags =>
       finalResponse?.redFlags ?? triagePreview?.redFlags ?? const [];
+
+  List<String> get detectedSituations =>
+      finalResponse?.detectedSituations ??
+      triagePreview?.detectedSituations ??
+      const [];
+
+  List<FollowupSuggestion> get suggestedFollowups =>
+      finalResponse?.suggestedFollowups ?? const [];
+
+  bool get isPanicRescue => detectedSituations.contains('panic_rescue');
 }
 
 /// `01-A` 상담 시작 전 목격자가 눈앞에서 1초 안에 선택하는 관찰 컨텍스트.

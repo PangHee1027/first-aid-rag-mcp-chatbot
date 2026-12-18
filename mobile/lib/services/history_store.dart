@@ -13,6 +13,8 @@ class SavedChatTurn {
     required this.call119,
     this.redFlags = const [],
     this.contraindications = const [],
+    this.detectedSituations = const [],
+    this.suggestedFollowups = const [],
     this.citations = const [],
     this.visionSummary,
     this.visionSigns = const [],
@@ -26,6 +28,8 @@ class SavedChatTurn {
   final bool call119;
   final List<String> redFlags;
   final List<String> contraindications;
+  final List<String> detectedSituations;
+  final List<FollowupSuggestion> suggestedFollowups;
   final List<CitationItem> citations;
   final String? visionSummary;
   final List<String> visionSigns;
@@ -39,6 +43,9 @@ class SavedChatTurn {
         'call_119': call119,
         'red_flags': redFlags,
         'contraindications': contraindications,
+        'detected_situations': detectedSituations,
+        'suggested_followups':
+            suggestedFollowups.map((f) => f.toJson()).toList(),
         'citations': citations
             .map(
               (c) => {
@@ -61,6 +68,11 @@ class SavedChatTurn {
         .whereType<Map<String, dynamic>>()
         .map(CitationItem.fromJson)
         .toList();
+    final rawFollowups = (json['suggested_followups'] as List<dynamic>? ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .map(FollowupSuggestion.fromJson)
+        .where((f) => f.label.isNotEmpty && f.query.isNotEmpty)
+        .toList();
     return SavedChatTurn(
       userQuestion: (json['user_question'] ?? '').toString(),
       answer: (json['answer'] ?? '').toString(),
@@ -73,6 +85,11 @@ class SavedChatTurn {
           (json['contraindications'] as List<dynamic>? ?? const [])
               .map((e) => e.toString())
               .toList(),
+      detectedSituations:
+          (json['detected_situations'] as List<dynamic>? ?? const [])
+              .map((e) => e.toString())
+              .toList(),
+      suggestedFollowups: rawFollowups,
       citations: rawCitations,
       visionSummary: json['vision_summary']?.toString(),
       visionSigns: (json['vision_signs'] as List<dynamic>? ?? const [])
@@ -96,6 +113,8 @@ class SavedChatTurn {
       needsClarification: needsClarification,
       redFlags: redFlags,
       contraindications: contraindications,
+      detectedSituations: detectedSituations,
+      suggestedFollowups: suggestedFollowups,
     );
     final vision = (visionSummary != null && visionSummary!.isNotEmpty)
         ? VisionAnalysisResult(
@@ -129,6 +148,8 @@ class SavedChatTurn {
       call119: turn.call119,
       redFlags: turn.redFlags,
       contraindications: resp?.contraindications ?? const [],
+      detectedSituations: turn.detectedSituations,
+      suggestedFollowups: turn.suggestedFollowups,
       citations: resp?.citations ?? const [],
       visionSummary: turn.visionResult?.isMedicalRelevant == true
           ? turn.visionResult!.visualSummary

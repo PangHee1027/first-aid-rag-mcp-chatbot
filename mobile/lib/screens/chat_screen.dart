@@ -43,6 +43,7 @@ class _ChatScreenState extends State<ChatScreen> {
   final Set<String> _selectedSigns = <String>{};
   bool _showOptionalHistory = false;
   bool _isBusy = false;
+  final Set<int> _reported119Episodes = <int>{};
   final List<ChatTurn> _turns = <ChatTurn>[];
 
   late final VoiceController _voice;
@@ -110,9 +111,66 @@ class _ChatScreenState extends State<ChatScreen> {
         ..clear()
         ..addAll(session.turns.map((t) => t.toChatTurn()));
       _pendingPhoto = null;
+      _reported119Episodes.clear();
       _isBusy = false;
     });
     _scrollToBottom();
+  }
+
+  /// 해당 턴이 속한 '119 응급 에피소드'의 시작 턴 인덱스를 계산합니다 (ADR-40).
+  /// - 같은 응급 상황(또는 후속 확인)이 이어지면 같은 시작 인덱스를 반환합니다.
+  /// - 완전히 다른 독립 주제에서 새 레드플래그(119)가 선언되면 새로운 시작 인덱스를 반환해
+  ///   대형 119 전화 연결 버튼과 119 TTS 안내가 다시 활성화되도록 합니다.
+  int _episodeStartForTurn(int turnIndex) {
+    int currentEpisodeStart = -1;
+    Set<String> episodeSits = <String>{};
+
+    for (int i = 0; i <= turnIndex && i < _turns.length; i++) {
+      final t = _turns[i];
+      final bool is119 = t.call119 || t.emergencyLevel == 'critical_119';
+      final Set<String> curSits = t.detectedSituations
+          .map((s) => s.trim().toLowerCase())
+          .where((s) => s.isNotEmpty && s != 'panic_rescue')
+          .toSet();
+
+      if (!is119) {
+        if (curSits.isNotEmpty &&
+            episodeSits.isNotEmpty &&
+            curSits.intersection(episodeSits).isEmpty) {
+          currentEpisodeStart = -1;
+          episodeSits = <String>{};
+        }
+        continue;
+      }
+
+      final bool isNewDisjoint119 = currentEpisodeStart == -1 ||
+          (curSits.isNotEmpty &&
+              episodeSits.isNotEmpty &&
+              curSits.intersection(episodeSits).isEmpty);
+
+      if (isNewDisjoint119) {
+        currentEpisodeStart = i;
+        episodeSits = Set<String>.from(curSits);
+      } else {
+        episodeSits.addAll(curSits);
+      }
+    }
+    return currentEpisodeStart;
+  }
+
+  void _mark119ReportedForTurn(int turnIndex) {
+    final ep = _episodeStartForTurn(turnIndex);
+    if (ep >= 0 && !_reported119Episodes.contains(ep) && mounted) {
+      setState(() => _reported119Episodes.add(ep));
+    }
+  }
+
+  void _markLatest119EpisodeReported() {
+    if (_turns.isEmpty) return;
+    final ep = _episodeStartForTurn(_turns.length - 1);
+    if (ep >= 0 && !_reported119Episodes.contains(ep) && mounted) {
+      setState(() => _reported119Episodes.add(ep));
+    }
   }
 
   String _formatSavedTime(DateTime dt) {
@@ -342,9 +400,20 @@ class _ChatScreenState extends State<ChatScreen> {
       await _stopSpeaking();
       return;
     }
+    final isEmergencyTurn =
+        turn.call119 || turn.emergencyLevel == 'critical_119';
+    final episodeStart = _episodeStartForTurn(turnIndex);
+    final isFirstInEpisode = episodeStart == turnIndex;
+    final isEpisodeReported =
+        episodeStart >= 0 && _reported119Episodes.contains(episodeStart);
+    final shouldLeadWith119 =
+        isEmergencyTurn && !isEpisodeReported && isFirstInEpisode;
+    final skipRepeated119Lead = isEmergencyTurn && !shouldLeadWith119;
+
     final spokenText = sanitizeForKoreanSpeech(
       turn.streamingAnswer,
-      call119: turn.call119 || turn.emergencyLevel == 'critical_119',
+      call119: shouldLeadWith119,
+      skipRepeated119Lead: skipRepeated119Lead,
       redFlags: turn.redFlags,
     );
     if (spokenText.isEmpty) return;
@@ -489,9 +558,11 @@ class _ChatScreenState extends State<ChatScreen> {
       if (!mounted) return;
       setState(() => _isTranscribing = false);
       final rawMsg = e.toString().replaceFirst('Exception: ', '');
+      final isNoiseHint = rawMsg.contains('시끄러워') || rawMsg.contains('들리지');
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('음성 인식 오류: $rawMsg'),
+          content: Text(isNoiseHint ? rawMsg : '음성 인식 오류: $rawMsg'),
+          duration: Duration(seconds: isNoiseHint ? 4 : 3),
         ),
       );
     }
@@ -840,6 +911,7 @@ class _ChatScreenState extends State<ChatScreen> {
       _conditionsController.clear();
       _allergiesController.clear();
       _showOptionalHistory = false;
+      _reported119Episodes.clear();
       _isBusy = false;
       _sessionId = 'flutter_${DateTime.now().millisecondsSinceEpoch}';
     });
@@ -854,6 +926,7 @@ class _ChatScreenState extends State<ChatScreen> {
       children: [
         EmergencyHeaderBar(
           title: '응급 처치',
+          onCall119Tap: _markLatest119EpisodeReported,
           trailingExtra: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -1243,8 +1316,10 @@ class _ChatScreenState extends State<ChatScreen> {
     final resp = turn.finalResponse;
     final show119Banner = turn.call119 || turn.emergencyLevel == 'critical_119';
     final isSpeakingThis = _speakingTurnIndex == turnIndex;
-    final bool canUseActionCard =
-        !turn.isStreaming && turn.streamingAnswer.isNotEmpty;
+    // 되묻기(clarify) 응답은 번호 매긴 확인 질문이므로 단계별 액션 카드로 변환하지 않고 일반 안내 문장으로 표시(ADR-41)
+    final bool canUseActionCard = !turn.isStreaming &&
+        turn.streamingAnswer.isNotEmpty &&
+        !(resp?.needsClarification ?? false);
     final ParsedFirstAidGuide? parsedGuide = canUseActionCard
         ? ParsedFirstAidGuide.parse(
             turn.streamingAnswer,
@@ -1397,55 +1472,9 @@ class _ChatScreenState extends State<ChatScreen> {
                 const SizedBox(height: 12),
               ],
 
-              // 119 최우선 신고 블록 (긴 중복 설명문 제거 -> 21px 제목 + 56px 대형 버튼만!)
+              // 119 최우선 신고 블록 (하이브리드 C안: 최초 119 턴만 대형 블록, 신고 완료·후속 턴은 1줄 슬림 바 — ADR-38)
               if (show119Banner) ...[
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: FirstAidTokens.emergencyRedSoft,
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        '지금 119에 신고하세요',
-                        style: TextStyle(
-                          fontSize: 21,
-                          fontWeight: FontWeight.w700,
-                          color: FirstAidTokens.emergencyRed,
-                          letterSpacing: -0.4,
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      SizedBox(
-                        width: double.infinity,
-                        height: 56,
-                        child: FilledButton.icon(
-                          onPressed: () =>
-                              launchPhoneCall(context, '119', label: '119 긴급 신고'),
-                          style: FilledButton.styleFrom(
-                            backgroundColor: FirstAidTokens.emergencyRed,
-                            foregroundColor: FirstAidTokens.textInverse,
-                            elevation: 0,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(16),
-                            ),
-                          ),
-                          icon: const Icon(Icons.phone_in_talk_rounded, size: 22),
-                          label: const Text(
-                            '지금 바로 119 전화 연결',
-                            style: TextStyle(
-                              fontSize: 19,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+                _build119BannerSection(turnIndex),
                 const SizedBox(height: 14),
               ],
 
@@ -1625,35 +1654,308 @@ class _ChatScreenState extends State<ChatScreen> {
           ),
         ),
 
-        // 최신 턴 하단 빠른 후속 칩 (짧은 2~4자 라벨 · 큰 글씨)
-        if (isLast && !turn.isStreaming) ...[
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              _QuickFollowupPill(
-                label: '의식 없음',
-                bg: FirstAidTokens.emergencyRedSoft,
-                fg: FirstAidTokens.emergencyRed,
-                onTap: () => _sendQuery('방금 환자가 의식을 잃고 숨을 안 쉬어요!'),
-              ),
-              _QuickFollowupPill(
-                label: '주의사항',
-                bg: FirstAidTokens.surfaceCard,
-                fg: FirstAidTokens.textPrimary,
-                onTap: () => _sendQuery('그 다음 주의할 점과 병원 가야 하는 기준이 뭐예요?'),
-              ),
-              _QuickFollowupPill(
-                label: '응급실 →',
-                bg: FirstAidTokens.brandBlueSoft,
-                fg: FirstAidTokens.brandBlue,
-                onTap: widget.onNavigateToFacilities,
-              ),
-            ],
-          ),
+        // 최신 턴 하단 상황별 예측 후속 증상 버튼 (패닉 시 1탭 입력 구제, ADR-37)
+        if (isLast &&
+            !turn.isStreaming &&
+            (resp == null || resp.routeTaken != 'ood_block')) ...[
+          const SizedBox(height: 14),
+          _buildDynamicFollowupSection(turn),
         ],
         const SizedBox(height: 18),
+      ],
+    );
+  }
+
+  /// 하이브리드 C안 + 에피소드별 119 신고 배너 (ADR-38/40).
+  /// - 해당 응급 에피소드의 최초 119 턴(미신고): 대형 119 전화 연결 블록 + '이미 119에 신고했어요'
+  /// - 완전히 다른 독립 주제에서 새 레드플래그가 선언되면 새 에피소드로 인식해 대형 119 버튼 재표시
+  /// - 같은 에피소드에서 신고 완료 상태: 차분한 1줄 상태바 ('119 신고됨 · 구급대 대기 중' + '다시 전화')
+  /// - 같은 에피소드의 미신고 후속 턴: 화면을 가리지 않는 1줄 빨간 슬림 리마인더 + '신고함'
+  Widget _build119BannerSection(int turnIndex) {
+    final int episodeStart = _episodeStartForTurn(turnIndex);
+    final bool isFirstInEpisode = episodeStart == turnIndex;
+    final bool isEpisodeReported =
+        episodeStart >= 0 && _reported119Episodes.contains(episodeStart);
+
+    if (isEpisodeReported) {
+      return Container(
+        key: ValueKey('compact_119_reported_bar_$turnIndex'),
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+        decoration: BoxDecoration(
+          color: const Color(0xFFEAF7EE),
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Row(
+          children: [
+            const Icon(
+              Icons.check_circle_rounded,
+              size: 20,
+              color: Color(0xFF1E7E44),
+            ),
+            const SizedBox(width: 8),
+            const Expanded(
+              child: Text(
+                '119 신고됨 · 구급대 대기 중',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 15.5,
+                  fontWeight: FontWeight.w700,
+                  color: Color(0xFF1E7E44),
+                  letterSpacing: -0.2,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            InkWell(
+              borderRadius: BorderRadius.circular(10),
+              onTap: () => launchPhoneCall(context, '119', label: '119 긴급 신고'),
+              child: const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                child: Text(
+                  '다시 전화',
+                  style: TextStyle(
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF1E7E44),
+                    decoration: TextDecoration.underline,
+                    decorationColor: Color(0xFF1E7E44),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (!isFirstInEpisode) {
+      return Container(
+        key: ValueKey('compact_119_reminder_bar_$turnIndex'),
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        decoration: BoxDecoration(
+          color: FirstAidTokens.emergencyRedSoft,
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onTap: () {
+                  _mark119ReportedForTurn(turnIndex);
+                  launchPhoneCall(context, '119', label: '119 긴급 신고');
+                },
+                child: const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 2),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.phone_in_talk_rounded,
+                        size: 19,
+                        color: FirstAidTokens.emergencyRed,
+                      ),
+                      SizedBox(width: 7),
+                      Flexible(
+                        child: Text(
+                          '아직 119 신고 전이라면 → 바로 전화',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 15.5,
+                            fontWeight: FontWeight.w700,
+                            color: FirstAidTokens.emergencyRed,
+                            letterSpacing: -0.3,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            InkWell(
+              key: ValueKey('compact_mark_119_reported_$turnIndex'),
+              borderRadius: BorderRadius.circular(10),
+              onTap: () => _mark119ReportedForTurn(turnIndex),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(
+                  color: FirstAidTokens.surfaceCard,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Text(
+                  '신고함',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: FirstAidTokens.textSecondary,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    // 새 응급 에피소드의 최초 119 발동 턴: 대형 신고 블록 + 하단 '이미 119에 신고했어요'
+    return Container(
+      key: ValueKey('full_119_banner_$turnIndex'),
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
+      decoration: BoxDecoration(
+        color: FirstAidTokens.emergencyRedSoft,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            '지금 119에 신고하세요',
+            style: TextStyle(
+              fontSize: 21,
+              fontWeight: FontWeight.w700,
+              color: FirstAidTokens.emergencyRed,
+              letterSpacing: -0.4,
+            ),
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            height: 56,
+            child: FilledButton.icon(
+              onPressed: () {
+                _mark119ReportedForTurn(turnIndex);
+                launchPhoneCall(context, '119', label: '119 긴급 신고');
+              },
+              style: FilledButton.styleFrom(
+                backgroundColor: FirstAidTokens.emergencyRed,
+                foregroundColor: FirstAidTokens.textInverse,
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                ),
+              ),
+              icon: const Icon(Icons.phone_in_talk_rounded, size: 22),
+              label: const Text(
+                '지금 바로 119 전화 연결',
+                style: TextStyle(
+                  fontSize: 19,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Center(
+            child: TextButton.icon(
+              key: ValueKey('mark_119_reported_button_$turnIndex'),
+              onPressed: () => _mark119ReportedForTurn(turnIndex),
+              style: TextButton.styleFrom(
+                foregroundColor: FirstAidTokens.textSecondary,
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                minimumSize: const Size(0, 36),
+              ),
+              icon: const Icon(Icons.check_circle_outline_rounded, size: 17),
+              label: const Text(
+                '이미 119에 신고했어요',
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 상황별 예측 후속 증상·세부 처치 1탭 버튼 영역 (ADR-37/39).
+  Widget _buildDynamicFollowupSection(ChatTurn turn) {
+    final bool isPanic = turn.isPanicRescue;
+    final bool isClarify =
+        !isPanic && (turn.finalResponse?.needsClarification ?? false);
+    final List<FollowupSuggestion> items = turn.suggestedFollowups.isNotEmpty
+        ? turn.suggestedFollowups
+        : const [
+            FollowupSuggestion(
+              label: '의식·호흡 없음',
+              query: '방금 환자가 의식을 잃고 숨을 안 쉬어요!',
+              urgent: true,
+              category: 'worsen',
+            ),
+            FollowupSuggestion(
+              label: '절대 금기사항',
+              query: '그 다음 주의할 점과 병원 가야 하는 기준이 뭐예요?',
+              urgent: false,
+              category: 'caution',
+            ),
+          ];
+
+    final String headerText = isPanic
+        ? '지금 보이는 증상을 바로 눌러주세요'
+        : (isClarify ? '해당하는 상태를 바로 선택해 주세요' : '지금 추가로 보이는 증상이 있나요?');
+
+    return Column(
+      key: const ValueKey('dynamic_followup_section'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(left: 2, bottom: 10),
+          child: Text(
+            headerText,
+            style: TextStyle(
+              fontSize: 17,
+              fontWeight: FontWeight.w700,
+              color: isPanic
+                  ? FirstAidTokens.emergencyRed
+                  : FirstAidTokens.textSecondary,
+              letterSpacing: -0.3,
+            ),
+          ),
+        ),
+        Wrap(
+          spacing: 10,
+          runSpacing: 10,
+          children: [
+            for (final item in items)
+              _QuickFollowupPill(
+                label: item.label,
+                icon: item.urgent
+                    ? Icons.warning_amber_rounded
+                    : (item.category == 'caution'
+                        ? Icons.help_outline_rounded
+                        : Icons.medical_services_outlined),
+                iconColor: item.urgent
+                    ? FirstAidTokens.emergencyRed
+                    : (item.category == 'caution'
+                        ? const Color(0xFFD97706)
+                        : FirstAidTokens.brandBlue),
+                bg: item.urgent
+                    ? FirstAidTokens.emergencyRedSoft
+                    : (item.category == 'caution'
+                        ? const Color(0xFFFFF8EC)
+                        : FirstAidTokens.surfaceCard),
+                fg: item.urgent
+                    ? FirstAidTokens.emergencyRed
+                    : FirstAidTokens.textPrimary,
+                onTap: () => _sendQuery(item.query),
+              ),
+            _QuickFollowupPill(
+              label: '응급실 →',
+              icon: Icons.local_hospital_outlined,
+              iconColor: FirstAidTokens.brandBlue,
+              bg: FirstAidTokens.brandBlueSoft,
+              fg: FirstAidTokens.brandBlue,
+              onTap: widget.onNavigateToFacilities,
+            ),
+          ],
+        ),
       ],
     );
   }
@@ -1790,30 +2092,47 @@ class _QuickFollowupPill extends StatelessWidget {
     required this.bg,
     required this.fg,
     required this.onTap,
+    this.icon,
+    this.iconColor,
   });
 
   final String label;
   final Color bg;
   final Color fg;
   final VoidCallback onTap;
+  final IconData? icon;
+  final Color? iconColor;
 
   @override
   Widget build(BuildContext context) {
     return Material(
       color: bg,
-      borderRadius: BorderRadius.circular(FirstAidTokens.radiusPill),
+      borderRadius: BorderRadius.circular(18),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 16.5,
-              fontWeight: FontWeight.w700,
-              color: fg,
-            ),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (icon != null) ...[
+                Icon(icon, size: 20, color: iconColor ?? fg),
+                const SizedBox(width: 7),
+              ],
+              Flexible(
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 18.5,
+                    height: 1.25,
+                    fontWeight: FontWeight.w700,
+                    color: fg,
+                    letterSpacing: -0.3,
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       ),

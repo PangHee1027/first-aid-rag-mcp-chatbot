@@ -1,7 +1,7 @@
 # 04. 테스트 계획 및 결과 보고서
 
-작성일: 2026-12-15  
-검증 환경: Windows 11 · Python `3.12.14` (`miniconda3/envs/agent`) · `pytest 9.2.0` · OpenAI `text-embedding-3-large` (3072차원) + 한국어 `BM25` + `RRF` 하이브리드 · `gpt-6-luna` (`reasoning_effort="none"`)
+최종 갱신일: 2026-12-18  
+검증 환경: Windows 11 · Python `3.12.14` (`miniconda3/envs/agent`) · `pytest 9.2.0` · Flutter `3.50.3` / Dart `3.14.3` · OpenAI `text-embedding-3-large` (3072차원) + 한국어 `BM25` + `RRF` 하이브리드 · `gpt-6-luna` (`reasoning_effort="none"`)
 
 ---
 
@@ -9,33 +9,47 @@
 
 | 검증 계층 | 대상 / 실행 명령 | 최신 실측 결과 | 비고 |
 |---|---|---|---|
-| **전체 단위·통합·인프라 테스트** | `pytest tests -v` | **80 / 80 PASS (100%)** | 5.72s, 전 모듈 + GPS Haversine 응급실/AED 거리순 정렬·모의 OpenAPI XML 실시간 병상 교차 결합·`/facilities/nearby`·구어체/오타 트리아지·LLM Judge·SQLite 세션 통과 |
+| **전체 백엔드 단위·통합·현장 강건성 테스트** | `pytest tests -q` | **175 / 175 PASS (100%)** | 9.98s — 전 모듈 + 비유 OOD 20종 + 오타·사투리·패닉·STT 소음 환각 차단 + 14종 되묻기 + Sticky 119 + `RF-13`/`RF-14` + 복합 증상 + 멀티모달 + Admin API |
+| **40개 라이브 응급의학 임상 정확성 시뮬레이션** | `python scripts/run_clinical_simulation.py` | **40 / 40 PASS (100.0%)** | 25종 전체 프로토콜 핵심 수치·119 판정·절대 금기·출처(30건) + 오타·사투리·패닉·되묻기 병합·Sticky 119·독립 주제 전환·화학화상·CPR 악화·OOD·처방 거절(10건) 전수 검증 |
+| **Flutter 사용자 앱 · 관리자 콘솔 테스트** | `flutter analyze && flutter test` (`mobile/`) | **0 issues · 10 / 10 PASS** | 스플래시, 3탭·OSM 마커 클릭, Push-to-Talk STT/TTS, 사진 Visual Triage, 고정 높이 스와이프 액션 카드, 기기 내 상담 기록, 동적 예측 후속 버튼, 하이브리드 C안 119 배너/TTS, 새 에피소드 119 리셋, 되묻기 일반 문장 렌더링 |
+| **비유적 OOD + 일상 배경 실제 응급 실측 (20문항)** | `python scripts/run_figurative_ood_eval.py` | **20 / 20 PASS (100.0%)** | 연애·금융·유머·IT 비유 100% 차단 + 일상 배경 실제 응급 오차단 0건 |
 | **Golden QA 검색 평가 (27문항)** | `python -m src.evaluation.run_eval` (`data/golden_qa.csv`) | **Hit@5 1.000 · Hit@3 0.963 · MRR 0.935** | **25종 전 문서(`EXT-01`~`EXT-25`) 27문항 전수 검증**, `EXT-11`~`22`·`24` Top-5 순도 **5/5 (100%)** |
-| **확장 36문항 통합 E2E 평가** | `python scripts/run_e2e_eval.py` (`gpt-6-luna`, `reasoning_effort="none"`, `text-embedding-3-large`) | **36 / 36 PASS (100.0%) · 평균 2.73s** | 일반(13/13)·119 레드플래그(7/7)·금기(8/8)·되묻기(3/3)·OOD(2/2)·미보유 거절(3/3) **전 영역 100% 통과** |
-| **24문항 실전 스트레스 + LLM Judge** | `python scripts/run_stress_eval.py` (`data/evaluation/stress_eval_cases.jsonl`) | **24 / 24 PASS (100.0%) · Judge 4.44 / 5.0** | 구어체·오타(8/8)·복합응급(4/4)·경계함정(6/6)·멀티턴(4/4)·교묘한 OOD(2/2) 전수 통과 (`triage_safety 4.75`, `clarity 4.88`) |
+| **확장 36문항 통합 E2E 평가** | `python scripts/run_e2e_eval.py` | **36 / 36 PASS (100.0%) · 평균 2.73s** | 일반(13/13)·119 레드플래그(7/7)·금기(8/8)·되묻기(3/3)·OOD(2/2)·미보유 거절(3/3) **전 영역 100% 통과** |
+| **24문항 실전 스트레스 + LLM Judge** | `python scripts/run_stress_eval.py` | **24 / 24 PASS (100.0%) · Judge 4.44 / 5.0** | 구어체·오타(8/8)·복합응급(4/4)·경계함정(6/6)·멀티턴(4/4)·교묘한 OOD(2/2) 전수 통과 (`triage_safety 4.75`, `clarity 4.88`) |
 | **실시간 SSE (`triage` · `token`) 벤치마크** | `POST /api/v1/chat/stream` | **119 배너 선표시 17~26ms · 웜 TTFT 0.77~1.43s** | 아나필락시스 구어체 `25ms`/전체 `2.79s`, 코피 `18ms`/전체 `2.82s`, 치아외상 TTFT `0.77s`, 치통 거절 `2.0~2.2s` |
 | **MCP `stdio` 실연동** | `python scripts/run_rag_mcp_demo.py --mode mcp-check` | **PASS (`source=mcp`, Tool 6종)** | `status://mcp-server`, `catalog://documents`(25종/1,176청크), `get_document_metadata`, `find_emergency_rooms`, `find_nearby_aed` |
 
 ---
 
-## 2. Pytest 세부 테스트 현황 (`80/80 PASS`)
+## 2. Pytest 세부 테스트 현황 (`175/175 PASS`)
 
-| 테스트 파일 | 건수 | 검증 범위 |
-|---|---:|---|
-| `tests/test_mcp_and_rag.py` | 11 | LangGraph 7노드 분기, OpenAI 임베딩 `fast_pass`·`llm_guard`, 토큰 스트리밍 콜백, 멀티턴 되묻기 병합·후속 질문 유지·상태 악화 CPR 전환·주제 전환/OOD 격리, `search_documents_tool`, 카탈로그/정책 리소스 |
-| `tests/test_vectorstore.py` | 10 | ChromaDB upsert/search, 메타데이터 직렬화·복원, `where` 필터, `hnsw:sync_threshold=50000` 및 레거시 호환성, OpenAI/E5/SentenceTransformer 임베딩 전략 |
-| `tests/test_protocols_and_triage.py` | 10 | 25종 정형 프로토콜·11종 레드플래그·구어체 아나필락시스/심근경색 탐지·`exclude_if_contains` 경계 예외(코피/눈이물질/치통)·익수/저혈당/치아외상 트리아지·OOD 선차단·모호 조건 되묻기·MCP 트리아지 도구/리소스 |
-| `tests/test_stress_and_judge.py` | 8 | 공백 없는 구어체 기도폐쇄·지속출혈·벌+아나필락시스·연기흡입 화상·안외상 이물질·저혈당/치아탈구 `co_triggers`·비유적 OOD 선차단·LLM-as-a-Judge JSON 파싱 |
-| `tests/test_smoke_pipeline.py` | 7 | 환경 설정 로드, 로그 민감정보 마스킹, 예외 폴백 메시지, 청크 품질 검증, MCP 재시도·폴백, 평가 유틸, Streamlit UI 가드 |
-| `tests/test_section_chunking.py` | 5 | 섹션 경계 보존 청킹, 페이지 provenance 유지, overlap 경계 차단 |
-| `tests/test_ingestion_pipeline.py` | 5 | 119 라벨 판정, 청크 길이 제한, 금기사항 감지, 응급상황 분류 |
-| `tests/test_hybrid_retrieval.py` | 5 | 한국어 토크나이저·BM25 검색·구어체 쿼리 확장·RRF 융합·노이즈 필터링·단일/복합 상황 정합성 필터 |
-| `tests/test_kdca_html_parser.py` | 4 | KDCA HTML 일반/이달의 건강정보 파싱, 중첩 섹션 중복 제거, 절단 방지 |
-| `tests/test_api_and_sse.py` | 4 | FastAPI `/health`, `/catalog`, `/protocols`, `/triage`, `/chat`(422/OOD/되묻기/RAG), 멀티턴 세션 되묻기 후속 병합, `/chat/stream`(SSE `status`·`triage`·`token`·`answer`·`done`), `/sessions`, `/metrics` |
-| `tests/test_phase_b_mcp_infra.py` | 7 | `find_emergency_rooms_tool`·`find_nearby_aed_tool`·GPS Haversine 최단거리 정렬·모의 OpenAPI XML `hpid` 병상 교차 결합·오류 폴백·SQLite 세션 영속 복원·FastAPI `/facilities/er`·`/aed`·`/nearby`·`X-Request-ID` |
-| `tests/test_ingestion.py` | 2 | 정상/오류 응급 청크 스키마·빈 텍스트·출처 타입 검증 |
-| `tests/test_finetuning_data.py` | 2 | 목차/위원회/참고문헌 제외 필터 및 응급처치 후보 선별 |
-| **합계** | **80** | **80 passed (100%)** |
+| 테스트 파일 | 주요 검증 범위 |
+|---|---|
+| `tests/test_field_robustness.py` | **신규(53건):** 0ms 오타(8종)·사투리(5종)·패닉 구제(3종)·비유 OOD 비오분류(4종)·조건부 LLM 사투리 폴백·STT 소음 환각 차단(10종)·25종+세부 단계 예측 후속 버튼·Sticky 119 & 독립 주제 분리·`RF-13` 화학/전기/광범위 화상·신규 11종 되묻기 & 8종 비과잉 되묻기 |
+| `tests/test_figurative_ood.py` | 1단계 규칙 비유적 OOD(14종) + 일상 배경 실제 응급 비오차단(6종) + 2단계 `llm_guard` 비유 OOD 승격 |
+| `tests/test_vision_triage.py` | 인메모리 사진 Visual Triage · 비의료 사진 거절 · 벌 쏘임 국소/전신 분리 · 호흡곤란(`RF-12`) 멀티턴 맥락 보존 |
+| `tests/test_voice_stt.py` | 인메모리 Push-to-Talk STT · 확장자/용량 검증 · `whisper-1` 자동 폴백 · Zero-Retention 확인 |
+| `tests/test_admin_api.py` | 관리자 콘솔 API (`overview`, `sessions` 이상치 필터, `debug/inspect`, `evaluations`, `knowledge`, `X-Admin-Key`) |
+| `tests/test_mcp_and_rag.py` | LangGraph 7노드 분기, OpenAI 임베딩 `fast_pass`·`llm_guard`, 토큰 스트리밍, 멀티턴 3종 병합·격리, 복합 위급 증상(`CPR+출혈`) 보강 검색 및 안전망 |
+| `tests/test_protocols_and_triage.py` | 25종 정형 프로토콜·14종 레드플래그·14종 되묻기·`exclude_if_contains` 경계 예외·MCP 트리아지 도구/리소스 |
+| `tests/test_vectorstore.py` / `test_hybrid_retrieval.py` / `test_stress_and_judge.py` / `test_api_and_sse.py` / `test_phase_b_mcp_infra.py` / `test_ingestion*` / `test_kdca_html_parser.py` / `test_section_chunking.py` / `test_smoke_pipeline.py` / `test_finetuning_data.py` | ChromaDB HNSW 호환, BM25/RRF 융합, FastAPI REST/SSE, GPS 응급실·AED 교차 결합, SQLite 세션 영속화, 파서·청킹·민감정보 마스킹 전 모듈 검증 |
+| **합계** | **175 passed (100%)** |
+
+---
+
+## 2-1. 40개 라이브 응급의학 임상 정확성 시뮬레이션 (`data/processed/clinical_simulation_summary.json`)
+
+실제 가동 중인 FastAPI(`http://192.168.0.28:8000/api/v1/chat`) + ChromaDB(1,176청크) + `gpt-6-luna` 대상으로 **25종 전체 프로토콜의 핵심 임상 수치·119 판정·절대 금기사항·출처 표기(30건)**와 **오타·사투리·패닉·복합응급·멀티턴·경계 안전(10건)**을 실행했습니다.
+
+- **1차 실행 (37/40, 92.5%)에서 발굴·즉시 수정한 7대 임상 정밀도 항목 (`ADR-43`):**
+  1. `머리를 부딪히고 구토` 조사 변형 → `RF-10` `co_triggers` 보강 (`call_119=True`)
+  2. `저혈당` 되묻기 후 `의식이 흐리고 삼키질 못해요` → `RF-11` `co_triggers` 보강 (`call_119=True`)
+  3. `개방성 골절(뼈 노출)`·`열사병 의식 흐림` → `RF-14` 신설 및 `RF-02` 보강 (`call_119=True`)
+  4. `세제·화학 약품이 눈에 들어갔어요` → `RF-09` `co_triggers` 보강 + `PROTO-BURNS`/`PROTO-POISONING` 안외상 제외(`eye_trauma` 100% 순도)
+  5. `생후 8개월 아기가 음식물이...` → `PROTO-BITES` `["개","물"]` → `["개에","물"]`/`["강아지","물"]` 정밀화로 오매칭 제거
+  6. `천식 발작` → `PROTO-SEIZURE` `exclude_if_contains: ["천식 발작"]`으로 경련 오매칭 제거
+  7. `벌에 쏘이고 얼굴과 입술이 부었어요` → `PROTO-ANAPHYLAXIS` `["입술","부"]`/`["얼굴","부"]` 보강(손등 국소 붓기는 `call_119=False` 유지)
+- **2차 최종 실행 결과:** **40 / 40 PASS (100.0%, 총 129.8s)** — 전 25종 프로토콜의 119 판정·임상 수치·금기 경고·공식 출처·멀티턴 연속성·비유 OOD/처방 거절 **전원 통과**.
 
 ---
 
