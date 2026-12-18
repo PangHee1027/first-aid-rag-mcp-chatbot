@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
@@ -181,30 +182,84 @@ class _FacilitiesScreenState extends State<FacilitiesScreen> {
   Future<void> _detectCurrentGps() async {
     setState(() => _isLoading = true);
     try {
+      final serviceEnabled = await Geolocator.isLocationServiceEnabled();
+      if (!serviceEnabled) {
+        if (!mounted) return;
+        setState(() => _isLoading = false);
+        _openLocationPickerSheet(
+          gpsMessage: '휴대폰의 위치(GPS)가 꺼져 있어요. 켜거나 지역을 선택해 주세요.',
+          showLocationSettingsButton: !kIsWeb,
+        );
+        return;
+      }
+
       LocationPermission permission = await Geolocator.checkPermission();
       if (permission == LocationPermission.denied) {
         permission = await Geolocator.requestPermission();
       }
-      if (permission == LocationPermission.denied ||
-          permission == LocationPermission.deniedForever) {
-        throw Exception('위치 권한 거부');
+      if (permission == LocationPermission.denied) {
+        if (!mounted) return;
+        setState(() => _isLoading = false);
+        _openLocationPickerSheet(
+          gpsMessage: '위치 권한이 허용되지 않았어요. 다시 허용하거나 지역을 선택해 주세요.',
+        );
+        return;
       }
-      final pos = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.medium,
-          timeLimit: Duration(seconds: 6),
-        ),
-      );
+      if (permission == LocationPermission.deniedForever) {
+        if (!mounted) return;
+        setState(() => _isLoading = false);
+        _openLocationPickerSheet(
+          gpsMessage: '위치 권한이 영구 거부되어 있어요. 앱 설정에서 위치 권한을 켜주세요.',
+          showAppSettingsButton: !kIsWeb,
+        );
+        return;
+      }
+
+      Position? pos;
+      bool usedLastKnown = false;
+      try {
+        pos = await Geolocator.getCurrentPosition(
+          locationSettings: const LocationSettings(
+            accuracy: LocationAccuracy.low,
+            timeLimit: Duration(seconds: 10),
+          ),
+        );
+      } catch (_) {
+        if (!kIsWeb) {
+          try {
+            pos = await Geolocator.getLastKnownPosition();
+            usedLastKnown = pos != null;
+          } catch (_) {
+            pos = null;
+          }
+        }
+      }
+
+      if (pos == null) {
+        if (!mounted) return;
+        setState(() => _isLoading = false);
+        _openLocationPickerSheet(
+          gpsMessage: kIsWeb
+              ? '브라우저 보안 설정(비-HTTPS) 또는 신호 문제로 현위치를 가져올 수 없어요. 아래에서 지역을 선택해 주세요.'
+              : '실내 등에서 GPS 신호가 약해 위치를 잡지 못했어요. 아래에서 지역을 선택해 주세요.',
+        );
+        return;
+      }
+
       await _loadByGps(
         pos.latitude,
         pos.longitude,
-        label:
-            '현위치 GPS (${pos.latitude.toStringAsFixed(4)}, ${pos.longitude.toStringAsFixed(4)})',
+        label: usedLastKnown
+            ? '현위치 (${pos.latitude.toStringAsFixed(4)}, ${pos.longitude.toStringAsFixed(4)})'
+            : '현위치 GPS (${pos.latitude.toStringAsFixed(4)}, ${pos.longitude.toStringAsFixed(4)})',
       );
     } catch (_) {
       if (!mounted) return;
       setState(() => _isLoading = false);
-      _openLocationPickerSheet(gpsUnavailable: true);
+      _openLocationPickerSheet(
+        gpsMessage: '현위치를 확인하지 못했어요. 아래에서 지역을 직접 선택해 주세요.',
+        showAppSettingsButton: !kIsWeb,
+      );
     }
   }
 
@@ -226,7 +281,11 @@ class _FacilitiesScreenState extends State<FacilitiesScreen> {
     }
   }
 
-  void _openLocationPickerSheet({bool gpsUnavailable = false}) {
+  void _openLocationPickerSheet({
+    String? gpsMessage,
+    bool showLocationSettingsButton = false,
+    bool showAppSettingsButton = false,
+  }) {
     final sigunguCtrl = TextEditingController();
     String tempSido = _selectedSido;
 
@@ -235,7 +294,7 @@ class _FacilitiesScreenState extends State<FacilitiesScreen> {
       isScrollControlled: true,
       backgroundColor: FirstAidTokens.surfaceCard,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       builder: (context) {
         return StatefulBuilder(
@@ -245,54 +304,112 @@ class _FacilitiesScreenState extends State<FacilitiesScreen> {
                 20,
                 16,
                 20,
-                20 + MediaQuery.of(context).viewInsets.bottom,
+                22 + MediaQuery.of(context).viewInsets.bottom,
               ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
-                    '조회 위치 선택',
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-                  ),
-                  if (gpsUnavailable)
-                    const Padding(
-                      padding: EdgeInsets.only(top: 4),
-                      child: Text(
-                        '기기의 GPS 권한을 가져올 수 없어 프리셋 또는 행정구역으로 조회합니다.',
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          color: FirstAidTokens.urgentAmber,
-                        ),
+                  Center(
+                    child: Container(
+                      width: 36,
+                      height: 4,
+                      margin: const EdgeInsets.only(bottom: 14),
+                      decoration: BoxDecoration(
+                        color: FirstAidTokens.borderDefault,
+                        borderRadius: BorderRadius.circular(99),
                       ),
                     ),
-                  const SizedBox(height: 12),
-                  const Text(
-                    '빠른 GPS 프리셋',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
                   ),
-                  const SizedBox(height: 6),
+                  const Text(
+                    '조회 위치 선택',
+                    style: TextStyle(fontSize: 21, fontWeight: FontWeight.w700),
+                  ),
+                  if (gpsMessage != null) ...[
+                    const SizedBox(height: 10),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: FirstAidTokens.urgentAmberSoft,
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            gpsMessage,
+                            style: const TextStyle(
+                              fontSize: 15.5,
+                              height: 1.4,
+                              fontWeight: FontWeight.w600,
+                              color: Color(0xFFD9480F),
+                            ),
+                          ),
+                          if (showLocationSettingsButton || showAppSettingsButton) ...[
+                            const SizedBox(height: 10),
+                            FilledButton(
+                              onPressed: () {
+                                Navigator.pop(context);
+                                if (showLocationSettingsButton) {
+                                  Geolocator.openLocationSettings();
+                                } else {
+                                  Geolocator.openAppSettings();
+                                }
+                              },
+                              style: FilledButton.styleFrom(
+                                backgroundColor: const Color(0xFFD9480F),
+                                foregroundColor: Colors.white,
+                                elevation: 0,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                              ),
+                              child: Text(
+                                showLocationSettingsButton
+                                    ? '휴대폰 위치 설정 열기'
+                                    : '앱 위치 권한 설정 열기',
+                                style: const TextStyle(
+                                  fontSize: 15.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 14),
+                  const Text(
+                    '빠른 위치 선택',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 8),
                   Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
+                    spacing: 8,
+                    runSpacing: 8,
                     children: _presetCoords.entries.map((entry) {
                       return ActionChip(
                         label: Text(entry.key),
-                        labelStyle: const TextStyle(fontSize: 11.5),
+                        labelStyle: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                        ),
                         onPressed: () {
                           Navigator.pop(context);
                           final (lat, lon) = entry.value;
-                          _loadByGps(lat, lon, label: '${entry.key} (GPS)');
+                          _loadByGps(lat, lon, label: entry.key);
                         },
                       );
                     }).toList(),
                   ),
-                  const Divider(height: 22),
+                  const Divider(height: 24),
                   const Text(
-                    '행정구역(시·도 / 시·군·구)으로 조회',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                    '행정구역 조회',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 10),
                   Row(
                     children: [
                       Expanded(
@@ -309,7 +426,7 @@ class _FacilitiesScreenState extends State<FacilitiesScreen> {
                               .map(
                                 (s) => DropdownMenuItem(
                                   value: s,
-                                  child: Text(s, style: const TextStyle(fontSize: 12)),
+                                  child: Text(s, style: const TextStyle(fontSize: 15)),
                                 ),
                               )
                               .toList(),
@@ -322,7 +439,7 @@ class _FacilitiesScreenState extends State<FacilitiesScreen> {
                       Expanded(
                         child: TextField(
                           controller: sigunguCtrl,
-                          style: const TextStyle(fontSize: 12),
+                          style: const TextStyle(fontSize: 15),
                           decoration: const InputDecoration(
                             labelText: '시·군·구 (선택)',
                             hintText: '예: 강남구',
@@ -333,15 +450,24 @@ class _FacilitiesScreenState extends State<FacilitiesScreen> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 14),
                   SizedBox(
                     width: double.infinity,
+                    height: 52,
                     child: FilledButton(
                       onPressed: () {
                         Navigator.pop(context);
                         _loadByRegion(tempSido, sigungu: sigunguCtrl.text.trim());
                       },
-                      child: const Text('행정구역으로 조회'),
+                      style: FilledButton.styleFrom(
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
+                      child: const Text(
+                        '행정구역으로 조회',
+                        style: TextStyle(fontSize: 17.5, fontWeight: FontWeight.w700),
+                      ),
                     ),
                   ),
                 ],
