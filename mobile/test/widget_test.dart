@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:first_aid_mobile/main.dart';
 import 'package:first_aid_mobile/models/models.dart';
 import 'package:first_aid_mobile/services/api_client.dart';
+import 'package:first_aid_mobile/services/history_store.dart';
 import 'package:first_aid_mobile/services/photo_service.dart';
 import 'package:first_aid_mobile/services/voice_service.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -439,5 +440,54 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('action_step_focused_card')), findsNothing);
     expect(find.text('호흡과 의식을 계속 확인하며 구급대를 기다리세요.'), findsOneWidget);
+  });
+
+  testWidgets('On-device chat history saves completed session and restores it without login',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(420, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final fakeClient = _FakeFirstAidApiClient();
+    final fakeVoice = _FakeVoiceController();
+    final historyStore = InMemoryChatHistoryStore();
+    await tester.pumpWidget(
+      FirstAidApp(
+        apiClient: fakeClient,
+        voiceController: fakeVoice,
+        historyStore: historyStore,
+        showSplash: false,
+        enableMapTiles: false,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 1. 상담 진행 -> 기기 내 로컬 히스토리에 자동 저장
+    await tester.tap(find.text('호흡곤란'));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('start_triage_cta')));
+    await tester.pumpAndSettle();
+
+    final saved = await historyStore.loadSessions();
+    expect(saved.length, 1);
+    expect(saved.first.call119, isTrue);
+
+    // 2. 기록 버튼 탭 -> 최근 상담 기록 시트 표시 + 탭해서 복원
+    await tester.tap(find.byKey(const ValueKey('chat_history_button')));
+    await tester.pumpAndSettle();
+    expect(find.text('최근 상담 기록'), findsOneWidget);
+    expect(find.byKey(const ValueKey('history_session_0')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('history_session_0')));
+    await tester.pumpAndSettle();
+    expect(find.text('지금 바로 119 전화 연결'), findsOneWidget);
+    expect(find.byKey(const ValueKey('action_step_focused_card')), findsOneWidget);
+
+    // 3. 다시 열어 삭제 확인
+    await tester.tap(find.byKey(const ValueKey('chat_history_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('history_delete_0')));
+    await tester.pumpAndSettle();
+    expect(find.text('저장된 상담 기록이 없어요'), findsOneWidget);
   });
 }

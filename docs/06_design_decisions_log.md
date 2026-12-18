@@ -629,3 +629,24 @@
   - `pytest tests -q`: **120 / 120 PASS (100%)**.
   - `cd mobile && flutter analyze --no-pub`: **0 issues**, `flutter test --no-pub`: **5 / 5 PASS** (420px 폭 오버플로우 0건).
   - FastAPI 서버 재기동 및 Android Release APK(`mobile/build/app/outputs/flutter-apk/app-release.apk`)·Flutter Web 재배포 완료.
+
+---
+
+### ADR-36. 실사용자 피드백 3종 해결 — 지도 안정화, 복합 위급 증상 검색 안전망, 로그인 없는 기기 내 상담 기록
+- **배경 (주변 실사용자 피드백 3건):**
+  1. `응급실·AED` 화면에서 스크롤·이동 시 지도가 종종 빈 회색 박스로 사라지는 문제
+  2. `"숨을 쉬지 않아요, 피가 멈추지 않아요"`처럼 2개 위급 증상을 동시 입력하면 `protocols=0` → `llm_guard` 근거 부족(`refuse`)으로 응급처치를 안내하지 못하는 문제
+  3. 이전에 물어본 질문·처치 내역을 다시 볼 수 있는 **상담 기록(로그)** 기능 요청(로그인 필요 여부 검토 포함)
+- **설계 결정:**
+  1. **지도 언마운트 방지 및 타일 서버 안정화 (`mobile/lib/screens/facilities_screen.dart`):**
+     - `ListView`를 `SingleChildScrollView` + `Column` + `AutomaticKeepAliveClientMixin` + `GlobalKey`로 변경해 스크롤·탭 전환 시 `FlutterMap`이 메모리에서 해제되지 않도록 고정.
+     - API 키가 필요 없는 무료 `tile.openstreetmap.org` + 무료 미러 `tile.openstreetmap.de` 폴백, `keepBuffer: 6`, 에러 타일 자동 회수, 타일 새로고침 버튼으로 안정화(CartoDB는 API KEY 워터마크 발생 확인 후 제외).
+  2. **복합 위급 증상 프로토콜 매칭 & 다중 검색 안전망 (`data/raw/internal/emergency_protocols.json`, `src/rag/graph.py`):**
+     - `RF-01`, `PROTO-CPR`, `PROTO-BLEEDING`에 구어체 트리거(`"숨을 쉬지 않"`, `"숨을 안 쉬"`, `"피가 멈추지"`, `"피가 안 멈"` 등) 보강.
+     - 단일 턴에 프로토콜 2개 이상이 동시 매칭되면(`mt=standalone`) 각 상황별로 근거 청크를 보강 검색·병합(`max_evidence >= 6`)하고, `call_119=true` + 공식 프로토콜 매칭 상황에서 `llm_guard` 오거부를 막는 `protocol_safety_fallback` 안전망을 추가.
+  3. **로그인 없는 기기 내 로컬 상담 기록 (`mobile/lib/services/history_store*.dart`, `mobile/lib/screens/chat_screen.dart`):**
+     - 응급 앱의 진입 장벽을 없애고 `ADR-15`(민감 건강정보 서버 미저장)를 지키기 위해, 로그인 없이 기기 문서 디렉터리(`first_aid_chat_history_v1.json`)에만 최근 30개 텍스트 상담 세션을 저장(사진 원본 미저장, 오프라인 즉시 열람 가능).
+     - `응급 처치` 헤더의 시계(`Icons.history_rounded`) 버튼으로 `최근 상담 기록` 시트를 열어 1탭 복원·개별 삭제·전체 삭제 지원.
+- **검증 결과:**
+  - `pytest tests -q`: **121 / 121 PASS (100%)** (`test_compound_apnea_and_bleeding_triggers_both_protocols` 추가) 및 라이브 FastAPI `"숨을 쉬지 않아요, 피가 멈추지 않아요"` → `route=rag`, `call_119=True` 정상 안내 확인.
+  - `cd mobile && flutter analyze --no-pub`: **0 issues**, `flutter test --no-pub`: **6 / 6 PASS** (로컬 상담 기록 저장·복원·삭제 테스트 포함).

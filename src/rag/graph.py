@@ -479,6 +479,30 @@ def retrieve_documents_node(
     used_mcp = state.used_mcp
     fallback_used = state.fallback_used
     chunks: list[RetrievedChunk] = []
+    seen_chunk_ids: set[str] = set()
+
+    def _append_raw_chunks(raw_items: list[Any], prefix: str = "mcp") -> None:
+        for idx, item in enumerate(raw_items):
+            if isinstance(item, dict) and item.get("text"):
+                cid = str(item.get("chunk_id") or f"{prefix}_{idx}")
+                if cid in seen_chunk_ids:
+                    continue
+                seen_chunk_ids.add(cid)
+                raw_source = str(item.get("source_type") or "mcp").lower()
+                source_type = (
+                    raw_source if raw_source in {"internal", "external", "mcp", "unknown"} else "unknown"
+                )
+                chunks.append(
+                    RetrievedChunk(
+                        chunk_id=cid,
+                        text=str(item["text"]),
+                        doc_name=str(item.get("doc_name") or "mcp_source"),
+                        source_type=source_type,  # type: ignore[arg-type]
+                        page=item.get("page"),
+                        score=float(item.get("score") or 0.0),
+                        metadata=item.get("metadata") if isinstance(item.get("metadata"), dict) else {},
+                    )
+                )
 
     mcp_res = client.call_tool(
         "search_documents",
@@ -490,28 +514,26 @@ def retrieve_documents_node(
         used_mcp = mcp_res.source == "mcp"
         if mcp_res.source != "mcp" and mcp_res.message:
             warnings.append(mcp_res.message)
-        raw_chunks = mcp_res.data.get("chunks") or []
-        for idx, item in enumerate(raw_chunks):
-            if isinstance(item, dict) and item.get("text"):
-                raw_source = str(item.get("source_type") or "mcp").lower()
-                source_type = (
-                    raw_source if raw_source in {"internal", "external", "mcp", "unknown"} else "unknown"
-                )
-                chunks.append(
-                    RetrievedChunk(
-                        chunk_id=str(item.get("chunk_id") or f"mcp_{idx}"),
-                        text=str(item["text"]),
-                        doc_name=str(item.get("doc_name") or "mcp_source"),
-                        source_type=source_type,  # type: ignore[arg-type]
-                        page=item.get("page"),
-                        score=float(item.get("score") or 0.0),
-                        metadata=item.get("metadata") if isinstance(item.get("metadata"), dict) else {},
-                    )
-                )
+        _append_raw_chunks(mcp_res.data.get("chunks") or [], prefix="mcp")
     else:
         used_mcp = False
         if mcp_res.message:
             warnings.append(mcp_res.message)
+
+    # 동시 복합 위급 증상(예: 무호흡 + 대량출혈처럼 단일 턴에 프로토콜 2개 이상 동시 탐지)은
+    # 단일 문장 임베딩이 희석되므로 각 탐지 상황별로 공식 근거 청크를 보강 검색해 병합한다.
+    if len(state.matched_protocols) >= 2 and state.multiturn_mode == "standalone":
+        for proto in state.matched_protocols[:3]:
+            sit = str(proto.get("situation") or "").strip()
+            title = str(proto.get("title") or sit).strip()
+            if not sit:
+                continue
+            sub_res = client.call_tool(
+                "search_documents",
+                {"query": f"{title} 응급처치", "top_k": 3, "situation": sit},
+            )
+            if sub_res.success and isinstance(sub_res.data, dict):
+                _append_raw_chunks(sub_res.data.get("chunks") or [], prefix=f"sub_{sit}")
 
     trace = list(state.trace_steps)
     trace.append(f"retrieve(hits={len(chunks)}, mcp={used_mcp}, fallback={fallback_used})")
@@ -549,7 +571,11 @@ def grade_evidence_node(
     _emit_progress(progress_callback, "grade", "검색된 공식 근거 관련성 및 안전성 검증 중...")
     cfg = settings or get_settings()
     threshold = _resolve_min_relevance_score(cfg)
-    max_evidence = cfg.retrieval.rerank_top_k
+    max_evidence = (
+        max(cfg.retrieval.rerank_top_k, 6)
+        if len(state.matched_protocols) >= 2
+        else cfg.retrieval.rerank_top_k
+    )
 
     scored = [c for c in state.retrieved_chunks if c.score >= threshold]
     # 하이브리드 RRF 점수가 있으면 RRF 순위를 보존하고, 없으면 dense cosine 점수로 정렬
@@ -630,12 +656,24 @@ def grade_evidence_node(
                     rewrite_count_out = max(rewrite_count_out, _resolve_max_rewrite_loops(cfg))
                 elif isinstance(parsed.get("sufficient"), bool):
                     if not parsed["sufficient"]:
-                        sufficient = False
-                        relevant = []
-                        # 등록된 정형 프로토콜에도 해당하지 않는 미보유 주제(독사·해파리·치통 등)는
-                        # 불필요한 재작성 루프를 생략하고 즉시 안전 거절로 전환
-                        if not state.matched_protocols:
-                            rewrite_count_out = max(rewrite_count_out, _resolve_max_rewrite_loops(cfg))
+                        # 실제 119 위급 상황이고 공식 정형 프로토콜과 관련 근거가 이미 매칭된 경우
+                        # (예: 무호흡 + 대량출혈 복합 입력) 근거 부족 거절 대신 정형 프로토콜 + 검색 근거로 안전 안내한다.
+                        if (
+                            state.call_119
+                            and bool(state.matched_protocols)
+                            and not figurative_suspect
+                            and bool(scored)
+                        ):
+                            guard_mode = "protocol_safety_fallback"
+                            relevant = scored[:max_evidence]
+                            sufficient = True
+                        else:
+                            sufficient = False
+                            relevant = []
+                            # 등록된 정형 프로토콜에도 해당하지 않는 미보유 주제(독사·해파리·치통 등)는
+                            # 불필요한 재작성 루프를 생략하고 즉시 안전 거절로 전환
+                            if not state.matched_protocols:
+                                rewrite_count_out = max(rewrite_count_out, _resolve_max_rewrite_loops(cfg))
                     else:
                         ids = parsed.get("relevant_chunk_ids")
                         if isinstance(ids, list) and ids:

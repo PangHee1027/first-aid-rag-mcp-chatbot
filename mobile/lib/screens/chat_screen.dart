@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/models.dart';
 import '../services/api_client.dart';
+import '../services/history_store.dart';
 import '../services/photo_service.dart';
 import '../services/voice_service.dart';
 import '../theme/first_aid_tokens.dart';
@@ -18,12 +19,14 @@ class ChatScreen extends StatefulWidget {
     required this.onNavigateToFacilities,
     this.voiceController,
     this.photoPickerController,
+    this.historyStore,
   });
 
   final FirstAidApiClient apiClient;
   final VoidCallback onNavigateToFacilities;
   final VoiceController? voiceController;
   final PhotoPickerController? photoPickerController;
+  final ChatHistoryStore? historyStore;
 
   @override
   State<ChatScreen> createState() => _ChatScreenState();
@@ -45,6 +48,8 @@ class _ChatScreenState extends State<ChatScreen> {
   late final VoiceController _voice;
   late final bool _ownsVoiceController;
   late final PhotoPickerController _photoPicker;
+  late final ChatHistoryStore _historyStore;
+  List<SavedChatSession> _savedSessions = <SavedChatSession>[];
   PickedPhotoData? _pendingPhoto;
   bool _isRecording = false;
   bool _isTranscribing = false;
@@ -61,6 +66,235 @@ class _ChatScreenState extends State<ChatScreen> {
     _ownsVoiceController = widget.voiceController == null;
     _voice = widget.voiceController ?? DeviceVoiceController();
     _photoPicker = widget.photoPickerController ?? DevicePhotoPickerController();
+    _historyStore = widget.historyStore ?? DeviceChatHistoryStore();
+    unawaited(_loadSavedSessions());
+  }
+
+  Future<void> _loadSavedSessions() async {
+    final sessions = await _historyStore.loadSessions();
+    if (!mounted) return;
+    setState(() => _savedSessions = sessions);
+  }
+
+  Future<void> _persistCurrentSession() async {
+    final savedTurns = _turns
+        .map(SavedChatTurn.fromChatTurn)
+        .whereType<SavedChatTurn>()
+        .toList();
+    if (savedTurns.isEmpty) return;
+
+    final any119 = savedTurns.any((t) => t.call119 || t.emergencyLevel == 'critical_119');
+    final anyUrgent = savedTurns.any((t) => t.emergencyLevel == 'urgent');
+    final level = any119 ? 'critical_119' : (anyUrgent ? 'urgent' : 'standard');
+    final firstQ = savedTurns.first.userQuestion.trim();
+
+    final session = SavedChatSession(
+      sessionId: _sessionId,
+      title: firstQ.isNotEmpty ? firstQ : '응급 상담',
+      updatedAt: DateTime.now(),
+      emergencyLevel: level,
+      call119: any119,
+      turns: savedTurns,
+    );
+    await _historyStore.saveSession(session);
+    await _loadSavedSessions();
+  }
+
+  Future<void> _restoreSavedSession(SavedChatSession session) async {
+    await _cancelVoiceRecording();
+    await _stopSpeaking();
+    if (!mounted) return;
+    setState(() {
+      _sessionId = session.sessionId;
+      _turns
+        ..clear()
+        ..addAll(session.turns.map((t) => t.toChatTurn()));
+      _pendingPhoto = null;
+      _isBusy = false;
+    });
+    _scrollToBottom();
+  }
+
+  String _formatSavedTime(DateTime dt) {
+    final now = DateTime.now();
+    final hh = dt.hour.toString().padLeft(2, '0');
+    final mm = dt.minute.toString().padLeft(2, '0');
+    final isToday = now.year == dt.year && now.month == dt.month && now.day == dt.day;
+    if (isToday) return '오늘 $hh:$mm';
+    return '${dt.month}/${dt.day} $hh:$mm';
+  }
+
+  Future<void> _openHistorySheet() async {
+    await _loadSavedSessions();
+    if (!mounted) return;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: FirstAidTokens.surfaceCard,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (sheetCtx) {
+        return StatefulBuilder(
+          builder: (sheetCtx, setSheetState) {
+            return DraggableScrollableSheet(
+              initialChildSize: 0.72,
+              maxChildSize: 0.92,
+              minChildSize: 0.45,
+              expand: false,
+              builder: (context, scrollCtrl) {
+                return Column(
+                  children: [
+                    const SizedBox(height: 12),
+                    Container(
+                      width: 36,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: FirstAidTokens.borderDefault,
+                        borderRadius: BorderRadius.circular(99),
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 14, 14, 10),
+                      child: Row(
+                        children: [
+                          const Expanded(
+                            child: Text(
+                              '최근 상담 기록',
+                              style: TextStyle(
+                                fontSize: 22,
+                                fontWeight: FontWeight.w700,
+                                color: FirstAidTokens.textPrimary,
+                                letterSpacing: -0.4,
+                              ),
+                            ),
+                          ),
+                          if (_savedSessions.isNotEmpty)
+                            TextButton(
+                              key: const ValueKey('history_clear_all_button'),
+                              onPressed: () async {
+                                await _historyStore.clearAll();
+                                await _loadSavedSessions();
+                                setSheetState(() {});
+                              },
+                              child: const Text(
+                                '전체 삭제',
+                                style: TextStyle(
+                                  fontSize: 15.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: FirstAidTokens.textMuted,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    Expanded(
+                      child: _savedSessions.isEmpty
+                          ? const Center(
+                              child: Text(
+                                '저장된 상담 기록이 없어요',
+                                style: TextStyle(
+                                  fontSize: 17.5,
+                                  color: FirstAidTokens.textMuted,
+                                ),
+                              ),
+                            )
+                          : ListView.separated(
+                              controller: scrollCtrl,
+                              padding: const EdgeInsets.fromLTRB(20, 6, 20, 24),
+                              itemCount: _savedSessions.length,
+                              separatorBuilder: (_, _) => const SizedBox(height: 10),
+                              itemBuilder: (context, idx) {
+                                final item = _savedSessions[idx];
+                                return Material(
+                                  key: ValueKey('history_session_$idx'),
+                                  color: FirstAidTokens.surfaceSubtle,
+                                  borderRadius: BorderRadius.circular(18),
+                                  clipBehavior: Clip.antiAlias,
+                                  child: InkWell(
+                                    onTap: () {
+                                      Navigator.of(sheetCtx).pop();
+                                      unawaited(_restoreSavedSession(item));
+                                    },
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(16),
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Row(
+                                            children: [
+                                              SeverityBadge(
+                                                emergencyLevel: item.emergencyLevel,
+                                                call119: item.call119,
+                                              ),
+                                              const Spacer(),
+                                              Text(
+                                                _formatSavedTime(item.updatedAt),
+                                                style: const TextStyle(
+                                                  fontSize: 14,
+                                                  color: FirstAidTokens.textMuted,
+                                                ),
+                                              ),
+                                              const SizedBox(width: 4),
+                                              InkWell(
+                                                key: ValueKey('history_delete_$idx'),
+                                                borderRadius: BorderRadius.circular(99),
+                                                onTap: () async {
+                                                  await _historyStore.deleteSession(
+                                                    item.sessionId,
+                                                  );
+                                                  await _loadSavedSessions();
+                                                  setSheetState(() {});
+                                                },
+                                                child: const Padding(
+                                                  padding: EdgeInsets.all(4),
+                                                  child: Icon(
+                                                    Icons.close_rounded,
+                                                    size: 20,
+                                                    color: FirstAidTokens.textMuted,
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                          const SizedBox(height: 10),
+                                          Text(
+                                            item.title,
+                                            maxLines: 2,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              fontSize: 18,
+                                              height: 1.38,
+                                              fontWeight: FontWeight.w700,
+                                              color: FirstAidTokens.textPrimary,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 4),
+                                          Text(
+                                            '대화 ${item.turns.length}건 · 기기 내 저장',
+                                            style: const TextStyle(
+                                              fontSize: 14,
+                                              color: FirstAidTokens.textSecondary,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                    ),
+                  ],
+                );
+              },
+            );
+          },
+        );
+      },
+    );
   }
 
   static const List<String> _ageOptions = ['모름', '성인', '소아 1세+', '영아'];
@@ -497,6 +731,7 @@ class _ChatScreenState extends State<ChatScreen> {
         turn.statusLabel = null;
         _isBusy = false;
       });
+      unawaited(_persistCurrentSession());
       _scrollToBottom();
 
       if (_autoSpeak) {
@@ -562,6 +797,7 @@ class _ChatScreenState extends State<ChatScreen> {
         turn.statusLabel = null;
         _isBusy = false;
       });
+      unawaited(_persistCurrentSession());
       _scrollToBottom();
 
       // 음성 질문으로 시작했거나 자동 읽기 토글이 켜져 있으면 기기 내장 한국어 TTS로 즉시 읽어줍니다.
@@ -621,6 +857,29 @@ class _ChatScreenState extends State<ChatScreen> {
           trailingExtra: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
+              Tooltip(
+                message: '상담 기록',
+                child: InkWell(
+                  key: const ValueKey('chat_history_button'),
+                  borderRadius: BorderRadius.circular(FirstAidTokens.radiusPill),
+                  onTap: _isBusy ? null : _openHistorySheet,
+                  child: Container(
+                    width: 36,
+                    height: 36,
+                    alignment: Alignment.center,
+                    decoration: const BoxDecoration(
+                      color: FirstAidTokens.surfaceSubtle,
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      Icons.history_rounded,
+                      size: 19,
+                      color: FirstAidTokens.textSecondary,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
               Tooltip(
                 message: _autoSpeak ? '음성 자동 읽기 켜짐' : '음성 자동 읽기 꺼짐',
                 child: InkWell(

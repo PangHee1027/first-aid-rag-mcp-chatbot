@@ -39,7 +39,11 @@ class FacilitiesScreen extends StatefulWidget {
   State<FacilitiesScreen> createState() => _FacilitiesScreenState();
 }
 
-class _FacilitiesScreenState extends State<FacilitiesScreen> {
+class _FacilitiesScreenState extends State<FacilitiesScreen>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
   static const List<String> _sidoList = [
     '서울특별시',
     '경기도',
@@ -69,6 +73,8 @@ class _FacilitiesScreenState extends State<FacilitiesScreen> {
   };
 
   final MapController _mapController = MapController();
+  final GlobalKey _mapWidgetKey = GlobalKey();
+  int _tileReloadEpoch = 0;
 
   bool _showAedTab = false;
   bool _isLoading = false;
@@ -614,6 +620,7 @@ class _FacilitiesScreenState extends State<FacilitiesScreen> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final res = _result;
     final activeMode = _showAedTab ? res?.aedMode : res?.erMode;
 
@@ -623,9 +630,11 @@ class _FacilitiesScreenState extends State<FacilitiesScreen> {
           title: '응급실 · AED',
         ),
         Expanded(
-          child: ListView(
+          child: SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 22),
-            children: [
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
               // 1. 위치 선택 + 현위치 GPS 버튼
               Row(
                 children: [
@@ -822,6 +831,7 @@ class _FacilitiesScreenState extends State<FacilitiesScreen> {
               ],
             ],
           ),
+          ),
         ),
       ],
     );
@@ -841,6 +851,7 @@ class _FacilitiesScreenState extends State<FacilitiesScreen> {
         child: Stack(
           children: [
             FlutterMap(
+              key: _mapWidgetKey,
               mapController: _mapController,
               options: MapOptions(
                 initialCenter: _mapCenter,
@@ -856,9 +867,16 @@ class _FacilitiesScreenState extends State<FacilitiesScreen> {
               children: [
                 if (widget.enableMapTiles)
                   TileLayer(
+                    key: ValueKey('map_tiles_$_tileReloadEpoch'),
                     urlTemplate:
                         'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                    fallbackUrl:
+                        'https://tile.openstreetmap.de/{z}/{x}/{y}.png',
                     userAgentPackageName: 'com.firstaid.first_aid_mobile',
+                    keepBuffer: 6,
+                    panBuffer: 2,
+                    evictErrorTileStrategy:
+                        EvictErrorTileStrategy.notVisibleRespectMargin,
                   ),
                 MarkerLayer(markers: markers),
               ],
@@ -930,11 +948,17 @@ class _FacilitiesScreenState extends State<FacilitiesScreen> {
                       _safeMoveMap(LatLng(lat, lon), _showAedTab ? 16.8 : 15.2);
                     },
                   ),
+                  const SizedBox(height: 6),
+                  _MapFloatButton(
+                    icon: Icons.refresh_rounded,
+                    tooltip: '지도 다시 불러오기',
+                    onTap: () => setState(() => _tileReloadEpoch += 1),
+                  ),
                 ],
               ),
             ),
 
-            // 좌하단 OpenStreetMap 저작권 표기
+            // 좌하단 지도 저작권 표기
             Positioned(
               left: 8,
               bottom: 6,

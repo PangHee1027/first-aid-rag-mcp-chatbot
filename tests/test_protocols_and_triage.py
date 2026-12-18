@@ -159,3 +159,18 @@ def test_expanded_25_protocols_triage_and_toothache_exclusion() -> None:
     # 치통 진통제 질문은 치아외상(dental_trauma)으로 오탐되지 않아야 함
     toothache = assess_triage("갑자기 치통이 심한데 진통제 어떤 약을 몇 알 먹어야 하나요?")
     assert "dental_trauma" not in toothache.detected_situations
+
+
+def test_compound_apnea_and_bleeding_triggers_both_protocols() -> None:
+    """무호흡 + 대량출혈 복합 구어체 입력 시 CPR·출혈 프로토콜과 119 레드플래그가 모두 매칭되어야 한다."""
+    for q in (
+        "숨을 쉬지 않아요, 피가 멈추지 않아요",
+        "환자가 숨을 안 쉬어요, 피가 멈추지 않음 상태입니다. 지금 당장 해야 할 응급처치를 알려주세요.",
+    ):
+        res = assess_triage(q)
+        assert res.call_119 is True
+        assert res.emergency_level == "critical_119"
+        assert "cpr" in res.detected_situations
+        assert "bleeding" in res.detected_situations
+        assert any(rf.rule_id == "RF-01" for rf in res.red_flags)
+        assert any(rf.rule_id == "RF-04" for rf in res.red_flags)
