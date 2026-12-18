@@ -106,10 +106,16 @@ class _FakeFirstAidApiClient extends FirstAidApiClient {
         elapsedMs: 21.0,
       ),
     );
-    onToken?.call('### 즉시 확인\n**지금 즉시 119에 신고하세요.**');
+    const mockAnswer =
+        '### 즉시 확인\n**지금 즉시 119에 신고하세요.**\n\n'
+        '### 단계별 응급처치 방법\n'
+        '1. 환자를 편안히 눕히고 다리를 살짝 올려 주세요.\n'
+        '2. 처방된 에피네프린 자가주사기가 있으면 허벅지 바깥쪽에 주사하세요.\n'
+        '3. 호흡과 의식을 계속 확인하며 구급대를 기다리세요.';
+    onToken?.call(mockAnswer);
     return QAResponseModel(
       question: query,
-      answer: '### 즉시 확인\n**지금 즉시 119에 신고하세요.**',
+      answer: mockAnswer,
       citations: const [
         CitationItem(
           docName: '아나필락시스',
@@ -233,13 +239,13 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 200));
 
-    expect(find.text('응급처치 AI 어시스턴트'), findsOneWidget);
-    expect(find.text('공식 응급 프로토콜 · 실시간 위치 연결 중...'), findsOneWidget);
+    expect(find.text('응급처치 AI'), findsOneWidget);
+    expect(find.text('한 단계씩 안내할게요'), findsOneWidget);
 
     // 1.3초 후 자동 전환 확인
     await tester.pump(const Duration(milliseconds: 1400));
     await tester.pumpAndSettle();
-    expect(find.text('지금 눈앞에 보이는 정보만 선택하세요'), findsOneWidget);
+    expect(find.text('어떤 상황인가요?'), findsOneWidget);
   });
 
   testWidgets('3-tab navigation, Pre-Chat triage, and interactive map marker click card',
@@ -261,9 +267,9 @@ void main() {
     await tester.pumpAndSettle();
 
     // 1. 01-A -> 01-B SSE 119 배너
-    await tester.tap(find.text('호흡곤란 · 목 부종'));
+    await tester.tap(find.text('호흡곤란'));
     await tester.pump();
-    await tester.tap(find.text('선택한 상황으로 AI 응급 상담 시작'));
+    await tester.tap(find.byKey(const ValueKey('start_triage_cta')));
     await tester.pumpAndSettle();
     expect(find.text('지금 바로 119 전화 연결'), findsOneWidget);
 
@@ -324,6 +330,8 @@ void main() {
     expect(fakeVoice.spokenTexts.first, contains('지금 즉시 119에 신고하세요'));
 
     // 3. 음성 중지 버튼 표시 확인 후 눌러서 중지
+    await tester.ensureVisible(find.byKey(const ValueKey('tts_turn_btn_0')));
+    await tester.pumpAndSettle();
     expect(find.text('음성 중지'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('tts_turn_btn_0')));
     await tester.pump();
@@ -367,8 +375,53 @@ void main() {
 
     expect(find.byKey(const ValueKey('pending_photo_preview')), findsNothing);
     expect(find.byKey(const ValueKey('vision_observation_card')), findsOneWidget);
-    expect(find.text('손등 부위에 피부 발적과 투명한 물집(수포)이 관찰됩니다.'), findsOneWidget);
-    expect(find.text('수포(물집) 형성'), findsOneWidget);
+    expect(find.text('사진 확인 · 피부 발적, 수포(물집) 형성'), findsOneWidget);
     expect(find.text('지금 바로 119 전화 연결'), findsOneWidget);
+  });
+
+  testWidgets('ActionStepGuideCard steps through guidance one action at a time and toggles full view',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(420, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final fakeClient = _FakeFirstAidApiClient();
+    final fakeVoice = _FakeVoiceController();
+    await tester.pumpWidget(
+      FirstAidApp(
+        apiClient: fakeClient,
+        voiceController: fakeVoice,
+        showSplash: false,
+        enableMapTiles: false,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('호흡곤란'));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('start_triage_cta')));
+    await tester.pumpAndSettle();
+
+    // 기본값: 패닉 모드 단계별 액션 카드 (1단계 / 3)
+    expect(find.byKey(const ValueKey('action_step_focused_card')), findsOneWidget);
+    expect(find.text('1단계 / 3'), findsOneWidget);
+    expect(find.text('환자를 편안히 눕히고 다리를 살짝 올려 주세요.'), findsOneWidget);
+
+    // 다음 단계 버튼 탭 -> 2단계 / 3 전환
+    await tester.ensureVisible(find.byKey(const ValueKey('action_step_next_button')));
+    await tester.tap(find.byKey(const ValueKey('action_step_next_button')));
+    await tester.pumpAndSettle();
+    expect(find.text('2단계 / 3'), findsOneWidget);
+    expect(find.text('처방된 에피네프린 자가주사기가 있으면 허벅지 바깥쪽에 주사하세요.'), findsOneWidget);
+
+    // 전체 보기 탭 전환 -> 모든 단계 동시 노출
+    await tester.drag(find.byType(ListView).first, const Offset(0, 300));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const ValueKey('action_card_show_all_tab')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('action_card_show_all_tab')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('action_step_focused_card')), findsNothing);
+    expect(find.text('호흡과 의식을 계속 확인하며 구급대를 기다리세요.'), findsOneWidget);
   });
 }

@@ -2,7 +2,8 @@
 
 질병관리청 공식 25종 RAG + MCP 백엔드(`FastAPI SSE`)와 연동할 **Flutter 모바일 앱(390×844 · `IBM Plex Sans KR`)**의 Figma 시안과 디자인 토큰(`FirstAid Tokens`)을 정리한 문서입니다.
 
-- **Figma 라이브 파일:** https://www.figma.com/design/AnTKnfoRk1b0zJts3h9Ahj/Untitled
+- **v2 리디자인 수정본 (Design A + C · 1.5배+ 타이포 · 피그마 드래그용 SVG):** [v2/README.md](v2/README.md) · [all_screens_v2_board.svg](v2/all_screens_v2_board.svg)
+- **Figma 라이브 파일 (v1 원본):** https://www.figma.com/design/AnTKnfoRk1b0zJts3h9Ahj/Untitled
 - **Figma 로컬 원본 파일 (`.fig`):** [first-aid-rag-mcp-chatbot.fig](first-aid-rag-mcp-chatbot.fig)
 - **디자인 토큰 JSON (Flutter `ThemeData` 매핑용):** [first_aid_tokens.json](first_aid_tokens.json)
 - **설계 근거:** [docs/06_design_decisions_log.md](../06_design_decisions_log.md) (`ADR-15`, `ADR-20`)

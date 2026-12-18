@@ -1,0 +1,45 @@
+{
+  "version": "2.0.0",
+  "design_direction": "Design A (Toss/Dr.Now Korean Clean Native) + Function C (Red Cross Panic-Mode Step Action Cards)",
+  "colors": {
+    "surfaceBg": "#F2F4F6",
+    "surfaceCard": "#FFFFFF",
+    "surfaceSubtle": "#F2F4F6",
+    "borderDefault": "#E5E8EB",
+    "textPrimary": "#191F28",
+    "textSecondary": "#4E5968",
+    "textMuted": "#8B95A1",
+    "brandBlue": "#3182F6",
+    "brandBlueSoft": "#E8F3FF",
+    "emergencyRed": "#F04452",
+    "emergencyRedSoft": "#FFEEF0",
+    "safeTeal": "#00A884",
+    "safeTealSoft": "#E6F7F2",
+    "urgentAmber": "#E67E00",
+    "prohibitionWarn": "#D9480F",
+    "urgentAmberSoft": "#FFF4E6"
+  },
+  "typography_px": {
+    "splashTitle": 32,
+    "preChatHeadline": 30,
+    "headerTitle": 25,
+    "actionStepInstruction": 25,
+    "prohibitionItem": 22,
+    "prohibitionTitle": 21,
+    "sectionHeading": 21,
+    "symptomTile": 20,
+    "primaryCta": 20,
+    "cardTitle": 19.5,
+    "userBubble": 19,
+    "inputText": 18,
+    "badge": 16.5,
+    "visionOneLine": 16.5,
+    "bottomNavLabel": 14
+  },
+  "radius_px": {
+    "button": 16,
+    "tile": 20,
+    "sheet": 24,
+    "pill": 999
+  }
+}

@@ -7,6 +7,7 @@ import '../services/api_client.dart';
 import '../services/photo_service.dart';
 import '../services/voice_service.dart';
 import '../theme/first_aid_tokens.dart';
+import '../widgets/action_step_card.dart';
 import '../widgets/common_widgets.dart';
 
 /// Tab 1: `01-A` 상담 시작(눈앞 관찰 1초 체크) + `01-B` AI 응급 상담(SSE + 0.02초 119 선표시 + 음성 STT/TTS + 사진 Visual Triage).
@@ -62,15 +63,15 @@ class _ChatScreenState extends State<ChatScreen> {
     _photoPicker = widget.photoPickerController ?? DevicePhotoPickerController();
   }
 
-  static const List<String> _ageOptions = ['모름', '성인', '소아 1세+', '영아 1세미만'];
+  static const List<String> _ageOptions = ['모름', '성인', '소아 1세+', '영아'];
 
   static const List<(String, String)> _observableSigns = [
-    ('의식·반응 없음', '119 긴급'),
-    ('숨을 안 쉬어요', '119 긴급'),
-    ('목에 뭐가 걸림', '기도폐쇄'),
-    ('피가 멈추지 않음', '대량출혈'),
-    ('호흡곤란 · 목 부종', '알레르기·기도'),
-    ('화상 · 골절 · 외상', '일반응급'),
+    ('의식 없음', '의식·반응 없음'),
+    ('숨 안 쉼', '숨을 안 쉬어요'),
+    ('목에 걸림', '목에 뭐가 걸림'),
+    ('심한 출혈', '피가 멈추지 않음'),
+    ('호흡곤란', '호흡곤란 · 목 부종'),
+    ('화상·외상', '화상 · 골절 · 외상'),
   ];
 
   PreChatObservation get _observation => PreChatObservation(
@@ -132,6 +133,27 @@ class _ChatScreenState extends State<ChatScreen> {
             content: Text('기기 음성 안내(TTS)를 실행하지 못했습니다. 기기 음성 엔진 설정을 확인해 주세요.'),
           ),
         );
+      }
+    }
+  }
+
+  Future<void> _speakSingleStep(int turnIndex, String stepText) async {
+    final cleaned = stepText.trim();
+    if (cleaned.isEmpty) return;
+    await _stopSpeaking();
+    setState(() => _speakingTurnIndex = turnIndex);
+    try {
+      await _voice.speak(
+        cleaned,
+        onComplete: () {
+          if (mounted && _speakingTurnIndex == turnIndex) {
+            setState(() => _speakingTurnIndex = null);
+          }
+        },
+      );
+    } catch (_) {
+      if (mounted) {
+        setState(() => _speakingTurnIndex = null);
       }
     }
   }
@@ -260,83 +282,97 @@ class _ChatScreenState extends State<ChatScreen> {
       context: context,
       backgroundColor: FirstAidTokens.surfaceCard,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       builder: (sheetContext) {
         return SafeArea(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                Center(
+                  child: Container(
+                    width: 36,
+                    height: 4,
+                    margin: const EdgeInsets.only(bottom: 16),
+                    decoration: BoxDecoration(
+                      color: FirstAidTokens.borderDefault,
+                      borderRadius: BorderRadius.circular(99),
+                    ),
+                  ),
+                ),
                 const Text(
-                  '스냅샷 사진 첨부 (Visual Triage)',
+                  '사진 첨부',
                   style: TextStyle(
-                    fontSize: 15,
+                    fontSize: 22,
                     fontWeight: FontWeight.w700,
                     color: FirstAidTokens.textPrimary,
+                    letterSpacing: -0.4,
                   ),
                 ),
-                const SizedBox(height: 4),
-                const Text(
-                  '사진은 서버 디스크에 저장되지 않고 분석 즉시 폐기되며, 참고용 관찰 소견으로 공식 응급처치 문서를 검색합니다.',
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    height: 1.4,
-                    color: FirstAidTokens.textMuted,
+                const SizedBox(height: 14),
+                Material(
+                  color: FirstAidTokens.surfaceSubtle,
+                  borderRadius: BorderRadius.circular(18),
+                  clipBehavior: Clip.antiAlias,
+                  child: ListTile(
+                    key: const ValueKey('pick_photo_camera'),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                    leading: Container(
+                      padding: const EdgeInsets.all(11),
+                      decoration: BoxDecoration(
+                        color: FirstAidTokens.brandBlueSoft,
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: const Icon(
+                        Icons.photo_camera_rounded,
+                        color: FirstAidTokens.brandBlue,
+                        size: 26,
+                      ),
+                    ),
+                    title: const Text(
+                      '카메라 촬영',
+                      style: TextStyle(
+                        fontSize: 19,
+                        fontWeight: FontWeight.w700,
+                        color: FirstAidTokens.textPrimary,
+                      ),
+                    ),
+                    onTap: () => Navigator.of(sheetContext).pop(PhotoPickSource.camera),
                   ),
                 ),
-                const SizedBox(height: 12),
-                ListTile(
-                  key: const ValueKey('pick_photo_camera'),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-                  leading: Container(
-                    padding: const EdgeInsets.all(9),
-                    decoration: BoxDecoration(
-                      color: FirstAidTokens.brandBlueSoft,
-                      borderRadius: BorderRadius.circular(10),
+                const SizedBox(height: 10),
+                Material(
+                  color: FirstAidTokens.surfaceSubtle,
+                  borderRadius: BorderRadius.circular(18),
+                  clipBehavior: Clip.antiAlias,
+                  child: ListTile(
+                    key: const ValueKey('pick_photo_gallery'),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                    leading: Container(
+                      padding: const EdgeInsets.all(11),
+                      decoration: BoxDecoration(
+                        color: FirstAidTokens.safeTealSoft,
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: const Icon(
+                        Icons.photo_library_rounded,
+                        color: FirstAidTokens.safeTeal,
+                        size: 26,
+                      ),
                     ),
-                    child: const Icon(
-                      Icons.photo_camera_rounded,
-                      color: FirstAidTokens.brandBlue,
-                      size: 20,
+                    title: const Text(
+                      '앨범에서 선택',
+                      style: TextStyle(
+                        fontSize: 19,
+                        fontWeight: FontWeight.w700,
+                        color: FirstAidTokens.textPrimary,
+                      ),
                     ),
+                    onTap: () => Navigator.of(sheetContext).pop(PhotoPickSource.gallery),
                   ),
-                  title: const Text(
-                    '카메라로 바로 촬영',
-                    style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
-                  ),
-                  subtitle: const Text(
-                    '화상·상처·부종·두드러기 등 부위를 밝게 촬영하세요',
-                    style: TextStyle(fontSize: 11.5),
-                  ),
-                  onTap: () => Navigator.of(sheetContext).pop(PhotoPickSource.camera),
-                ),
-                ListTile(
-                  key: const ValueKey('pick_photo_gallery'),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-                  leading: Container(
-                    padding: const EdgeInsets.all(9),
-                    decoration: BoxDecoration(
-                      color: FirstAidTokens.safeTealSoft,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: const Icon(
-                      Icons.photo_library_rounded,
-                      color: FirstAidTokens.safeTeal,
-                      size: 20,
-                    ),
-                  ),
-                  title: const Text(
-                    '갤러리에서 사진 선택',
-                    style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
-                  ),
-                  subtitle: const Text(
-                    '이미 촬영해 둔 사진을 선택해 분석합니다',
-                    style: TextStyle(fontSize: 11.5),
-                  ),
-                  onTap: () => Navigator.of(sheetContext).pop(PhotoPickSource.gallery),
                 ),
               ],
             ),
@@ -385,7 +421,7 @@ class _ChatScreenState extends State<ChatScreen> {
     final turn = ChatTurn(
       userQuestion: displayText,
       imageBytes: photo.bytes,
-      statusLabel: '사진 관찰 소견 분석 중 (서버 미저장)...',
+      statusLabel: '사진을 살펴보고 있어요...',
       isStreaming: true,
     );
 
@@ -423,7 +459,7 @@ class _ChatScreenState extends State<ChatScreen> {
         return;
       }
 
-      setState(() => turn.statusLabel = '관찰 소견으로 공식 25종 근거 검색 중...');
+      setState(() => turn.statusLabel = '맞춤 응급처치 방법을 찾고 있어요...');
       final mergedContext = Map<String, dynamic>.from(_observation.toPatientContext());
       mergedContext['visual_observation'] = vision.visualSummary;
       if (vision.observedSigns.isNotEmpty) {
@@ -487,7 +523,7 @@ class _ChatScreenState extends State<ChatScreen> {
     _inputController.clear();
     final turn = ChatTurn(
       userQuestion: text,
-      statusLabel: '119 위험 징후 확인 중...',
+      statusLabel: '위험 징후를 먼저 확인하고 있어요...',
       isStreaming: true,
     );
 
@@ -581,18 +617,15 @@ class _ChatScreenState extends State<ChatScreen> {
     return Column(
       children: [
         EmergencyHeaderBar(
-          title: 'AI 응급처치 상담',
-          subtitle: isPreChat
-              ? '눈앞의 상태나 음성 버튼으로 바로 처치를 안내합니다'
-              : '질병관리청 25종 공식 근거 · 음성 안내 지원',
+          title: '응급 처치',
           trailingExtra: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
               Tooltip(
-                message: _autoSpeak ? '음성 자동 읽기 켜짐 (눌러서 끄기)' : '음성 자동 읽기 꺼짐 (눌러서 켜기)',
+                message: _autoSpeak ? '음성 자동 읽기 켜짐' : '음성 자동 읽기 꺼짐',
                 child: InkWell(
                   key: const ValueKey('tts_auto_toggle'),
-                  borderRadius: BorderRadius.circular(18),
+                  borderRadius: BorderRadius.circular(FirstAidTokens.radiusPill),
                   onTap: () {
                     final next = !_autoSpeak;
                     setState(() => _autoSpeak = next);
@@ -603,50 +636,56 @@ class _ChatScreenState extends State<ChatScreen> {
                       SnackBar(
                         content: Text(
                           next
-                              ? '응답 음성 자동 읽기가 켜졌습니다.'
-                              : '응답 음성 자동 읽기가 꺼졌습니다. 카드별 듣기 버튼은 계속 사용할 수 있습니다.',
+                              ? '응답을 자동으로 읽어드려요.'
+                              : '자동 읽기를 껐어요. 카드의 듣기 버튼으로 언제든 들을 수 있어요.',
                         ),
                         duration: const Duration(seconds: 2),
                       ),
                     );
                   },
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                    width: 36,
+                    height: 36,
+                    alignment: Alignment.center,
                     decoration: BoxDecoration(
                       color: _autoSpeak
                           ? FirstAidTokens.brandBlueSoft
                           : FirstAidTokens.surfaceSubtle,
-                      borderRadius: BorderRadius.circular(18),
-                      border: Border.all(
-                        color: _autoSpeak
-                            ? FirstAidTokens.brandBlue.withValues(alpha: 0.4)
-                            : FirstAidTokens.borderDefault,
-                      ),
+                      shape: BoxShape.circle,
                     ),
                     child: Icon(
                       _autoSpeak
                           ? Icons.volume_up_rounded
                           : Icons.volume_off_rounded,
-                      size: 16,
+                      size: 18,
                       color: _autoSpeak
                           ? FirstAidTokens.brandBlue
-                          : FirstAidTokens.textMuted,
+                          : FirstAidTokens.textSecondary,
                     ),
                   ),
                 ),
               ),
               if (!isPreChat) ...[
-                const SizedBox(width: 4),
-                IconButton(
-                  tooltip: '새 상담 시작',
-                  visualDensity: VisualDensity.compact,
-                  padding: const EdgeInsets.all(6),
-                  constraints: const BoxConstraints(),
-                  onPressed: _isBusy ? null : _resetConversation,
-                  icon: const Icon(
-                    Icons.refresh_rounded,
-                    size: 19,
-                    color: FirstAidTokens.textSecondary,
+                const SizedBox(width: 6),
+                Tooltip(
+                  message: '새 상담 시작',
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(FirstAidTokens.radiusPill),
+                    onTap: _isBusy ? null : _resetConversation,
+                    child: Container(
+                      width: 36,
+                      height: 36,
+                      alignment: Alignment.center,
+                      decoration: const BoxDecoration(
+                        color: FirstAidTokens.surfaceSubtle,
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        Icons.refresh_rounded,
+                        size: 19,
+                        color: FirstAidTokens.textSecondary,
+                      ),
+                    ),
                   ),
                 ),
               ],
@@ -658,9 +697,7 @@ class _ChatScreenState extends State<ChatScreen> {
         ),
         MultimodalInputBar(
           controller: _inputController,
-          hintText: isPreChat
-              ? '사진·음성·텍스트로 바로 상황을 알려주세요...'
-              : '증상이나 후속 상황을 입력/촬영/말하세요...',
+          hintText: isPreChat ? '증상을 입력·말하기' : '후속 증상 입력·말하기',
           isBusy: _isBusy,
           isRecording: _isRecording,
           isTranscribing: _isTranscribing,
@@ -676,253 +713,128 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 
-  /// Figma `01-A. AI 상담 시작 (눈앞 관찰 1초 체크)` 구현.
+  /// Design A v2 (1.5배+ 초대형 타이포 · 초간결 UI): 부제·설명 제거, 큰 증상 버튼 + 접이식 옵션.
   Widget _buildPreChatTriageView() {
+    final int selectedCount = _selectedSigns.length;
+
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+      padding: const EdgeInsets.fromLTRB(20, 26, 20, 24),
       children: [
-        // 파란 안내 카드
-        Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: FirstAidTokens.brandBlueSoft,
-            borderRadius: BorderRadius.circular(FirstAidTokens.radiusLg),
-            border: Border.all(color: FirstAidTokens.brandBlue.withValues(alpha: 0.35)),
-          ),
-          child: const Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Icon(Icons.visibility_outlined, size: 17, color: FirstAidTokens.brandBlue),
-                  SizedBox(width: 6),
-                  Text(
-                    '지금 눈앞에 보이는 정보만 선택하세요',
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                      color: FirstAidTokens.brandBlue,
-                    ),
-                  ),
-                ],
-              ),
-              SizedBox(height: 6),
-              Text(
-                '모르는 항목은 건너뛰고 아래 입력창에 바로 질문하거나 음성 버튼을 눌러 말하셔도 됩니다.',
-                style: TextStyle(
-                  fontSize: 12,
-                  height: 1.45,
-                  color: FirstAidTokens.textPrimary,
-                ),
-              ),
-            ],
+        // 1. 초대형 헤드라인 1줄 (불필요 설명 문구 제거)
+        const Text(
+          '어떤 상황인가요?',
+          style: TextStyle(
+            fontSize: 30,
+            fontWeight: FontWeight.w700,
+            color: FirstAidTokens.textPrimary,
+            letterSpacing: -0.8,
+            height: 1.2,
           ),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 22),
 
-        // 1. 눈으로 보이는 연령대
-        Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: FirstAidTokens.surfaceCard,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: FirstAidTokens.borderDefault),
+        // 2. 초대형 증상 2열 버튼 (서브텍스트 제거 -> 20px Bold 핵심어만!)
+        GridView.builder(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          itemCount: _observableSigns.length,
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 2,
+            mainAxisSpacing: 12,
+            crossAxisSpacing: 12,
+            childAspectRatio: 1.85,
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                '1. 눈으로 보이는 연령대 (선택)',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  color: FirstAidTokens.textPrimary,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: _ageOptions.map((age) {
-                  final active = _selectedAge == age;
-                  return ChoiceChip(
-                    label: Text(age),
-                    selected: active,
-                    showCheckmark: false,
-                    onSelected: (_) => setState(() => _selectedAge = age),
-                    labelStyle: TextStyle(
-                      fontSize: 12,
-                      fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-                      color: active
-                          ? FirstAidTokens.textInverse
-                          : FirstAidTokens.textSecondary,
-                    ),
-                    selectedColor: FirstAidTokens.brandBlue,
-                    backgroundColor: FirstAidTokens.surfaceSubtle,
-                    side: BorderSide.none,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                  );
-                }).toList(),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 12),
-
-        // 2. 지금 눈에 보이는 증상 (복수 선택)
-        Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: FirstAidTokens.surfaceCard,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: FirstAidTokens.borderDefault),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      '2. 지금 눈에 보이는 증상 (복수 선택)',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        color: FirstAidTokens.textPrimary,
-                      ),
-                    ),
-                  ),
-                  SizedBox(width: 8),
-                  Text(
-                    '즉시 119 판정',
-                    style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w700,
-                      color: FirstAidTokens.emergencyRed,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              GridView.builder(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                itemCount: _observableSigns.length,
-                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 2,
-                  mainAxisSpacing: 8,
-                  crossAxisSpacing: 8,
-                  childAspectRatio: 2.45,
-                ),
-                itemBuilder: (context, index) {
-                  final (label, sub) = _observableSigns[index];
-                  final selected = _selectedSigns.contains(label);
-                  return InkWell(
-                    borderRadius: BorderRadius.circular(12),
-                    onTap: () {
-                      setState(() {
-                        if (selected) {
-                          _selectedSigns.remove(label);
-                        } else {
-                          _selectedSigns.add(label);
-                        }
-                      });
-                    },
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
-                      decoration: BoxDecoration(
-                        color: selected
-                            ? FirstAidTokens.emergencyRedSoft
-                            : FirstAidTokens.surfaceSubtle,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color: selected
-                              ? FirstAidTokens.emergencyRed
-                              : FirstAidTokens.borderDefault,
-                          width: selected ? 1.5 : 1,
+          itemBuilder: (context, index) {
+            final (shortLabel, fullSign) = _observableSigns[index];
+            final selected = _selectedSigns.contains(fullSign);
+            return Material(
+              color: selected
+                  ? FirstAidTokens.emergencyRedSoft
+                  : FirstAidTokens.surfaceCard,
+              borderRadius: BorderRadius.circular(20),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: () {
+                  setState(() {
+                    if (selected) {
+                      _selectedSigns.remove(fullSign);
+                    } else {
+                      _selectedSigns.add(fullSign);
+                    }
+                  });
+                },
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          shortLabel,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.w700,
+                            color: selected
+                                ? FirstAidTokens.emergencyRed
+                                : FirstAidTokens.textPrimary,
+                            letterSpacing: -0.4,
+                          ),
                         ),
                       ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Text(
-                            label,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: selected
-                                  ? FirstAidTokens.emergencyRed
-                                  : FirstAidTokens.textPrimary,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            selected ? '선택됨 ✓' : sub,
-                            style: TextStyle(
-                              fontSize: 10,
-                              fontWeight:
-                                  selected ? FontWeight.w700 : FontWeight.w400,
-                              color: selected
-                                  ? FirstAidTokens.emergencyRed
-                                  : FirstAidTokens.textMuted,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                },
+                      if (selected)
+                        const Icon(
+                          Icons.check_circle_rounded,
+                          size: 24,
+                          color: FirstAidTokens.emergencyRed,
+                        ),
+                    ],
+                  ),
+                ),
               ),
-            ],
-          ),
+            );
+          },
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 20),
 
-        // 3. 선택 아코디언: 아는 기저질환·알레르기 추가
-        Container(
-          decoration: BoxDecoration(
-            color: FirstAidTokens.surfaceCard,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: FirstAidTokens.borderDefault),
-          ),
+        // 3. 연령·기저질환은 1개 접이식 행으로 통합해 초기 화면 글자 최소화
+        Material(
+          color: FirstAidTokens.surfaceCard,
+          borderRadius: BorderRadius.circular(20),
+          clipBehavior: Clip.antiAlias,
           child: Column(
             children: [
               InkWell(
-                borderRadius: BorderRadius.circular(12),
                 onTap: () =>
                     setState(() => _showOptionalHistory = !_showOptionalHistory),
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
                   child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Row(
-                        children: [
-                          Icon(Icons.add_rounded, size: 16, color: FirstAidTokens.textMuted),
-                          SizedBox(width: 6),
-                          Text(
-                            '아는 기저질환·알레르기 추가 (선택)',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w500,
-                              color: FirstAidTokens.textSecondary,
-                            ),
-                          ),
-                        ],
+                      const Icon(
+                        Icons.add_circle_outline_rounded,
+                        size: 22,
+                        color: FirstAidTokens.textMuted,
                       ),
-                      Text(
-                        _showOptionalHistory ? '접기 ▴' : '펼치기 ▾',
-                        style: const TextStyle(
-                          fontSize: 11,
-                          color: FirstAidTokens.textMuted,
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          _selectedAge != '모름'
+                              ? '연령: $_selectedAge · 병력 추가'
+                              : '연령·병력 추가 (선택)',
+                          style: const TextStyle(
+                            fontSize: 17.5,
+                            fontWeight: FontWeight.w600,
+                            color: FirstAidTokens.textSecondary,
+                          ),
                         ),
+                      ),
+                      Icon(
+                        _showOptionalHistory
+                            ? Icons.keyboard_arrow_up_rounded
+                            : Icons.keyboard_arrow_down_rounded,
+                        size: 24,
+                        color: FirstAidTokens.textMuted,
                       ),
                     ],
                   ),
@@ -930,36 +842,85 @@ class _ChatScreenState extends State<ChatScreen> {
               ),
               if (_showOptionalHistory)
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                  padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
                   child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: _ageOptions.map((age) {
+                          final active = _selectedAge == age;
+                          return InkWell(
+                            borderRadius: BorderRadius.circular(FirstAidTokens.radiusPill),
+                            onTap: () => setState(() => _selectedAge = age),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                                vertical: 10,
+                              ),
+                              decoration: BoxDecoration(
+                                color: active
+                                    ? FirstAidTokens.textPrimary
+                                    : FirstAidTokens.surfaceSubtle,
+                                borderRadius: BorderRadius.circular(
+                                  FirstAidTokens.radiusPill,
+                                ),
+                              ),
+                              child: Text(
+                                age,
+                                style: TextStyle(
+                                  fontSize: 16.5,
+                                  fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                                  color: active
+                                      ? FirstAidTokens.textInverse
+                                      : FirstAidTokens.textSecondary,
+                                ),
+                              ),
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                      const SizedBox(height: 12),
                       TextField(
                         controller: _conditionsController,
-                        style: const TextStyle(fontSize: 12),
+                        style: const TextStyle(fontSize: 17),
                         decoration: InputDecoration(
-                          labelText: '기저질환 (예: 천식, 당뇨, 뇌전증)',
-                          labelStyle: const TextStyle(fontSize: 12),
-                          isDense: true,
+                          hintText: '기저질환 (예: 천식, 당뇨)',
+                          hintStyle: const TextStyle(
+                            fontSize: 16,
+                            color: FirstAidTokens.textMuted,
+                          ),
                           filled: true,
                           fillColor: FirstAidTokens.surfaceSubtle,
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 14,
+                          ),
                           border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(10),
+                            borderRadius: BorderRadius.circular(14),
                             borderSide: BorderSide.none,
                           ),
                         ),
                       ),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 10),
                       TextField(
                         controller: _allergiesController,
-                        style: const TextStyle(fontSize: 12),
+                        style: const TextStyle(fontSize: 17),
                         decoration: InputDecoration(
-                          labelText: '알레르기 (예: 땅콩, 벌, 아스피린)',
-                          labelStyle: const TextStyle(fontSize: 12),
-                          isDense: true,
+                          hintText: '알레르기 (예: 땅콩, 벌)',
+                          hintStyle: const TextStyle(
+                            fontSize: 16,
+                            color: FirstAidTokens.textMuted,
+                          ),
                           filled: true,
                           fillColor: FirstAidTokens.surfaceSubtle,
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 14,
+                          ),
                           border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(10),
+                            borderRadius: BorderRadius.circular(14),
                             borderSide: BorderSide.none,
                           ),
                         ),
@@ -970,26 +931,30 @@ class _ChatScreenState extends State<ChatScreen> {
             ],
           ),
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: 22),
 
-        // 4. Primary Start CTA
+        // 4. 초대형 Primary CTA
         SizedBox(
           width: double.infinity,
-          child: FilledButton.icon(
+          height: 60,
+          child: FilledButton(
+            key: const ValueKey('start_triage_cta'),
             onPressed: _isBusy ? null : _startWithObservation,
             style: FilledButton.styleFrom(
               backgroundColor: FirstAidTokens.brandBlue,
               foregroundColor: FirstAidTokens.textInverse,
-              padding: const EdgeInsets.symmetric(vertical: 14),
+              elevation: 0,
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: BorderRadius.circular(18),
               ),
             ),
-            icon: const Icon(Icons.arrow_forward_rounded, size: 18),
-            iconAlignment: IconAlignment.end,
-            label: const Text(
-              '선택한 상황으로 AI 응급 상담 시작',
-              style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
+            child: Text(
+              selectedCount > 0 ? '증상 $selectedCount개 안내 시작' : '안내 시작',
+              style: const TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.3,
+              ),
             ),
           ),
         ),
@@ -997,37 +962,16 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 
-  /// Figma `01-B. AI 응급 상담 (SSE + 0.02초 119 선표시)` 구현.
+  /// Design A v2 + Function C: 초대형 가독성 + 초간결 단계별 액션 카드 상담.
   Widget _buildActiveChatView() {
     return ListView.builder(
       controller: _scrollController,
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-      itemCount: _turns.length + 1,
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
+      itemCount: _turns.length,
       itemBuilder: (context, index) {
-        if (index == 0) {
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-              decoration: BoxDecoration(
-                color: FirstAidTokens.brandBlueSoft,
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Text(
-                _observation.summaryLabel(),
-                style: const TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  color: FirstAidTokens.brandBlue,
-                ),
-              ),
-            ),
-          );
-        }
-        final turnIndex = index - 1;
-        final turn = _turns[turnIndex];
-        final isLast = index == _turns.length;
-        return _buildTurnBlock(turn, turnIndex: turnIndex, isLast: isLast);
+        final turn = _turns[index];
+        final isLast = index == _turns.length - 1;
+        return _buildTurnBlock(turn, turnIndex: index, isLast: isLast);
       },
     );
   }
@@ -1040,23 +984,37 @@ class _ChatScreenState extends State<ChatScreen> {
     final resp = turn.finalResponse;
     final show119Banner = turn.call119 || turn.emergencyLevel == 'critical_119';
     final isSpeakingThis = _speakingTurnIndex == turnIndex;
+    final bool canUseActionCard =
+        !turn.isStreaming && turn.streamingAnswer.isNotEmpty;
+    final ParsedFirstAidGuide? parsedGuide = canUseActionCard
+        ? ParsedFirstAidGuide.parse(
+            turn.streamingAnswer,
+            extraContraindications: (resp != null &&
+                    !resp.isRefused &&
+                    !resp.needsClarification)
+                ? resp.contraindications
+                : const [],
+          )
+        : null;
+    final bool renderActionCard =
+        parsedGuide != null && parsedGuide.hasActionSteps;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // 사용자 말풍선 (우측 정렬)
+        // 사용자 말풍선 (우측 정렬 · 큰 글씨)
         Align(
           alignment: Alignment.centerRight,
           child: Container(
-            constraints: const BoxConstraints(maxWidth: 280),
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            constraints: const BoxConstraints(maxWidth: 310),
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
             decoration: const BoxDecoration(
               color: FirstAidTokens.brandBlue,
               borderRadius: BorderRadius.only(
-                topLeft: Radius.circular(16),
-                topRight: Radius.circular(16),
-                bottomLeft: Radius.circular(16),
-                bottomRight: Radius.circular(4),
+                topLeft: Radius.circular(22),
+                topRight: Radius.circular(22),
+                bottomLeft: Radius.circular(22),
+                bottomRight: Radius.circular(6),
               ),
             ),
             child: Column(
@@ -1064,20 +1022,20 @@ class _ChatScreenState extends State<ChatScreen> {
               children: [
                 if (turn.imageBytes != null && turn.imageBytes!.isNotEmpty) ...[
                   ClipRRect(
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: BorderRadius.circular(14),
                     child: Image.memory(
                       turn.imageBytes!,
-                      width: 190,
-                      height: 140,
+                      width: 210,
+                      height: 155,
                       fit: BoxFit.cover,
                     ),
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 10),
                 ],
                 Text(
                   turn.userQuestion,
                   style: const TextStyle(
-                    fontSize: 13,
+                    fontSize: 19,
                     height: 1.4,
                     fontWeight: FontWeight.w500,
                     color: FirstAidTokens.textInverse,
@@ -1087,29 +1045,33 @@ class _ChatScreenState extends State<ChatScreen> {
             ),
           ),
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 14),
 
-        // AI 응답 카드
+        // AI 응답 보더리스 화이트 시트
         Container(
-          padding: const EdgeInsets.all(14),
+          padding: const EdgeInsets.all(18),
           decoration: BoxDecoration(
             color: FirstAidTokens.surfaceCard,
-            borderRadius: BorderRadius.circular(FirstAidTokens.radiusLg),
-            border: Border.all(color: FirstAidTokens.borderDefault),
+            borderRadius: BorderRadius.circular(24),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.03),
+                blurRadius: 12,
+                offset: const Offset(0, 3),
+              ),
+            ],
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // 0.02초 119 선표시 배지 + 기기 내장 한국어 음성 듣기/중지 버튼
+              // 상단 상태 배지 + 음성 듣기/중지
               if (turn.triagePreview != null ||
                   resp != null ||
                   (!turn.isStreaming && turn.streamingAnswer.isNotEmpty))
                 Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: Wrap(
-                    spacing: 8,
-                    runSpacing: 6,
-                    crossAxisAlignment: WrapCrossAlignment.center,
+                  padding: const EdgeInsets.only(bottom: 14),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       if (turn.triagePreview != null || resp != null)
                         SeverityBadge(
@@ -1118,25 +1080,26 @@ class _ChatScreenState extends State<ChatScreen> {
                           needsClarification: resp?.needsClarification ??
                               turn.triagePreview?.needsClarification ??
                               false,
-                          triageElapsedMs: turn.triagePreview?.elapsedMs,
-                        ),
+                        )
+                      else
+                        const SizedBox.shrink(),
                       if (!turn.isStreaming && turn.streamingAnswer.isNotEmpty)
                         InkWell(
                           key: ValueKey('tts_turn_btn_$turnIndex'),
-                          borderRadius: BorderRadius.circular(FirstAidTokens.radiusPill),
+                          borderRadius:
+                              BorderRadius.circular(FirstAidTokens.radiusPill),
                           onTap: () => _speakTurn(turnIndex, turn),
                           child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 13,
+                              vertical: 7,
+                            ),
                             decoration: BoxDecoration(
                               color: isSpeakingThis
                                   ? FirstAidTokens.emergencyRedSoft
-                                  : FirstAidTokens.brandBlueSoft,
-                              borderRadius: BorderRadius.circular(FirstAidTokens.radiusPill),
-                              border: Border.all(
-                                color: isSpeakingThis
-                                    ? FirstAidTokens.emergencyRedBorder
-                                    : FirstAidTokens.brandBlue.withValues(alpha: 0.35),
-                              ),
+                                  : FirstAidTokens.surfaceSubtle,
+                              borderRadius:
+                                  BorderRadius.circular(FirstAidTokens.radiusPill),
                             ),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
@@ -1145,20 +1108,20 @@ class _ChatScreenState extends State<ChatScreen> {
                                   isSpeakingThis
                                       ? Icons.stop_rounded
                                       : Icons.volume_up_rounded,
-                                  size: 14,
+                                  size: 19,
                                   color: isSpeakingThis
                                       ? FirstAidTokens.emergencyRed
-                                      : FirstAidTokens.brandBlue,
+                                      : FirstAidTokens.textSecondary,
                                 ),
-                                const SizedBox(width: 4),
+                                const SizedBox(width: 5),
                                 Text(
                                   isSpeakingThis ? '음성 중지' : '음성 듣기',
                                   style: TextStyle(
-                                    fontSize: 11,
+                                    fontSize: 16,
                                     fontWeight: FontWeight.w700,
                                     color: isSpeakingThis
                                         ? FirstAidTokens.emergencyRed
-                                        : FirstAidTokens.brandBlue,
+                                        : FirstAidTokens.textSecondary,
                                   ),
                                 ),
                               ],
@@ -1169,89 +1132,87 @@ class _ChatScreenState extends State<ChatScreen> {
                   ),
                 ),
 
-              // 스냅샷 사진 시각 관찰 소견 카드 (Visual Triage · 서버 미저장)
+              // 스냅샷 사진 시각 관찰 요약 (박스 없는 간결 1줄 텍스트)
               if (turn.visionResult != null) ...[
-                _buildVisionSummaryCard(turn.visionResult!),
-                const SizedBox(height: 10),
+                _buildVisionSummaryLine(turn.visionResult!),
+                const SizedBox(height: 12),
               ],
 
-              // 119 레드플래그 선표시 박스 (토큰 도착 전 20ms 내 즉시 노출!)
+              // 119 최우선 신고 블록 (긴 중복 설명문 제거 -> 21px 제목 + 56px 대형 버튼만!)
               if (show119Banner) ...[
                 Container(
                   width: double.infinity,
-                  padding: const EdgeInsets.all(12),
+                  padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
                     color: FirstAidTokens.emergencyRedSoft,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: FirstAidTokens.emergencyRedBorder),
+                    borderRadius: BorderRadius.circular(20),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       const Text(
-                        '119 레드플래그 감지 · 최우선 신고 권고',
+                        '지금 119에 신고하세요',
                         style: TextStyle(
-                          fontSize: 12,
+                          fontSize: 21,
                           fontWeight: FontWeight.w700,
                           color: FirstAidTokens.emergencyRed,
+                          letterSpacing: -0.4,
                         ),
                       ),
-                      if (turn.redFlags.isNotEmpty) ...[
-                        const SizedBox(height: 4),
-                        Text(
-                          turn.redFlags.first,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            height: 1.4,
-                            color: FirstAidTokens.textPrimary,
-                          ),
-                        ),
-                      ],
-                      const SizedBox(height: 10),
+                      const SizedBox(height: 12),
                       SizedBox(
                         width: double.infinity,
+                        height: 56,
                         child: FilledButton.icon(
                           onPressed: () =>
                               launchPhoneCall(context, '119', label: '119 긴급 신고'),
                           style: FilledButton.styleFrom(
                             backgroundColor: FirstAidTokens.emergencyRed,
                             foregroundColor: FirstAidTokens.textInverse,
-                            padding: const EdgeInsets.symmetric(vertical: 9),
+                            elevation: 0,
                             shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(10),
+                              borderRadius: BorderRadius.circular(16),
                             ),
                           ),
-                          icon: const Icon(Icons.phone_in_talk_rounded, size: 16),
+                          icon: const Icon(Icons.phone_in_talk_rounded, size: 22),
                           label: const Text(
                             '지금 바로 119 전화 연결',
-                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                            style: TextStyle(
+                              fontSize: 19,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
                         ),
                       ),
                     ],
                   ),
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 14),
               ],
 
-              // 진행 상태 (스트리밍 중 첫 토큰 대기)
+              // 스트리밍 초기 대기 상태
               if (turn.isStreaming && turn.streamingAnswer.isEmpty)
-                Row(
-                  children: [
-                    const SizedBox(
-                      width: 14,
-                      height: 14,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      turn.statusLabel ?? '공식 응급처치 근거 검색 중...',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: FirstAidTokens.textMuted,
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: Row(
+                    children: [
+                      const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2.5),
                       ),
-                    ),
-                  ],
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          turn.statusLabel ?? '처치 방법을 찾고 있어요...',
+                          style: const TextStyle(
+                            fontSize: 17.5,
+                            color: FirstAidTokens.textSecondary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
 
               // 오류 메시지
@@ -1259,121 +1220,132 @@ class _ChatScreenState extends State<ChatScreen> {
                 Text(
                   turn.errorMessage!,
                   style: const TextStyle(
-                    fontSize: 12.5,
+                    fontSize: 17.5,
                     height: 1.45,
                     color: FirstAidTokens.emergencyRed,
                   ),
                 ),
 
-              // 실시간 토큰 / 최종 답변 마크다운
-              if (turn.streamingAnswer.isNotEmpty)
+              // 본문: 단계별 초대형 액션 카드
+              if (renderActionCard)
+                ActionStepGuideCard(
+                  guide: parsedGuide,
+                  isEmergency: show119Banner,
+                  onSpeakStep: (stepText) =>
+                      _speakSingleStep(turnIndex, stepText),
+                )
+              else if (turn.streamingAnswer.isNotEmpty) ...[
                 CleanEmergencyMarkdown(text: turn.streamingAnswer),
-
-              // 절대 금기사항 요약 박스
-              if (resp != null &&
-                  resp.contraindications.isNotEmpty &&
-                  !resp.isRefused &&
-                  !resp.needsClarification) ...[
-                const SizedBox(height: 10),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: FirstAidTokens.urgentAmberSoft,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: FirstAidTokens.urgentAmberBorder),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Row(
-                        children: [
-                          Icon(
-                            Icons.warning_amber_rounded,
-                            size: 15,
-                            color: FirstAidTokens.urgentAmber,
-                          ),
-                          SizedBox(width: 5),
-                          Text(
-                            '절대 주의 및 금기사항',
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w700,
-                              color: FirstAidTokens.urgentAmber,
+                if (resp != null &&
+                    resp.contraindications.isNotEmpty &&
+                    !resp.isRefused &&
+                    !resp.needsClarification) ...[
+                  const SizedBox(height: 14),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(20),
+                    decoration: BoxDecoration(
+                      color: FirstAidTokens.urgentAmberSoft,
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Row(
+                          children: [
+                            Icon(
+                              Icons.block_rounded,
+                              size: 24,
+                              color: Color(0xFFD9480F),
                             ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 4),
-                      ...resp.contraindications.take(3).map(
-                            (c) => Padding(
-                              padding: const EdgeInsets.only(bottom: 2),
-                              child: Text(
-                                '• $c',
-                                style: const TextStyle(
-                                  fontSize: 11.5,
-                                  height: 1.4,
-                                  color: FirstAidTokens.textPrimary,
+                            SizedBox(width: 8),
+                            Text(
+                              '절대 금지',
+                              style: TextStyle(
+                                fontSize: 21,
+                                fontWeight: FontWeight.w700,
+                                color: Color(0xFFD9480F),
+                                letterSpacing: -0.4,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        ...resp.contraindications.take(3).map(
+                              (c) => Padding(
+                                padding: const EdgeInsets.only(bottom: 10),
+                                child: Text(
+                                  '• $c',
+                                  style: const TextStyle(
+                                    fontSize: 22,
+                                    height: 1.4,
+                                    fontWeight: FontWeight.w700,
+                                    color: FirstAidTokens.textPrimary,
+                                    letterSpacing: -0.4,
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
+                ],
               ],
 
-              // 공식 출처 펼치기 칩
+              // 참고 출처 (짧은 접이식 1줄)
               if (resp != null && resp.citations.isNotEmpty) ...[
-                const SizedBox(height: 10),
+                const SizedBox(height: 14),
                 Theme(
                   data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
                   child: Material(
                     color: FirstAidTokens.surfaceSubtle,
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: BorderRadius.circular(14),
                     clipBehavior: Clip.antiAlias,
                     child: ExpansionTile(
-                      tilePadding: const EdgeInsets.symmetric(horizontal: 10),
-                      childrenPadding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
+                      tilePadding: const EdgeInsets.symmetric(horizontal: 14),
+                      childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
                       dense: true,
                       leading: const Icon(
-                        Icons.menu_book_outlined,
-                        size: 15,
-                        color: FirstAidTokens.brandBlue,
+                        Icons.menu_book_rounded,
+                        size: 18,
+                        color: FirstAidTokens.textSecondary,
                       ),
                       title: Text(
-                        '[출처 ${resp.citations.length}건] ${resp.citations.first.docName}'
-                        '${resp.latencyMs != null ? '  |  ${(resp.latencyMs! / 1000).toStringAsFixed(2)}s' : ''}',
+                        '근거 출처 (${resp.citations.length})',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
-                          fontSize: 11,
+                          fontSize: 15.5,
                           fontWeight: FontWeight.w600,
-                          color: FirstAidTokens.brandBlue,
+                          color: FirstAidTokens.textSecondary,
                         ),
                       ),
                       children: resp.citations.map((c) {
                         return Padding(
-                          padding: const EdgeInsets.only(top: 6),
+                          padding: const EdgeInsets.only(top: 8),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
                                 '${c.docName}${c.page != null ? ' (${c.page})' : ''}',
                                 style: const TextStyle(
-                                  fontSize: 11,
+                                  fontSize: 15.5,
                                   fontWeight: FontWeight.w700,
                                   color: FirstAidTokens.textPrimary,
                                 ),
                               ),
                               if (c.snippet != null)
-                                Text(
-                                  c.snippet!,
-                                  maxLines: 3,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontSize: 10.5,
-                                    color: FirstAidTokens.textSecondary,
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 3),
+                                  child: Text(
+                                    c.snippet!,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 14.5,
+                                      height: 1.4,
+                                      color: FirstAidTokens.textSecondary,
+                                    ),
                                   ),
                                 ),
                             ],
@@ -1388,172 +1360,118 @@ class _ChatScreenState extends State<ChatScreen> {
           ),
         ),
 
-        // 최신 턴 하단 멀티턴 빠른 후속 칩
+        // 최신 턴 하단 빠른 후속 칩 (짧은 2~4자 라벨 · 큰 글씨)
         if (isLast && !turn.isStreaming) ...[
-          const SizedBox(height: 8),
+          const SizedBox(height: 12),
           Wrap(
-            spacing: 6,
-            runSpacing: 6,
+            spacing: 8,
+            runSpacing: 8,
             children: [
-              ActionChip(
-                label: const Text('의식을 잃었어요 (CPR 전환)'),
-                labelStyle: const TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  color: FirstAidTokens.emergencyRed,
-                ),
-                backgroundColor: FirstAidTokens.emergencyRedSoft,
-                side: const BorderSide(color: FirstAidTokens.emergencyRedBorder),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(FirstAidTokens.radiusPill),
-                ),
-                onPressed: () =>
-                    _sendQuery('방금 환자가 의식을 잃고 숨을 안 쉬어요!'),
+              _QuickFollowupPill(
+                label: '의식 없음',
+                bg: FirstAidTokens.emergencyRedSoft,
+                fg: FirstAidTokens.emergencyRed,
+                onTap: () => _sendQuery('방금 환자가 의식을 잃고 숨을 안 쉬어요!'),
               ),
-              ActionChip(
-                label: const Text('주의·금기 더 보기'),
-                labelStyle: const TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  color: FirstAidTokens.textPrimary,
-                ),
-                backgroundColor: FirstAidTokens.surfaceCard,
-                side: const BorderSide(color: FirstAidTokens.borderDefault),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(FirstAidTokens.radiusPill),
-                ),
-                onPressed: () =>
-                    _sendQuery('그 다음 주의할 점과 병원 가야 하는 기준이 뭐예요?'),
+              _QuickFollowupPill(
+                label: '주의사항',
+                bg: FirstAidTokens.surfaceCard,
+                fg: FirstAidTokens.textPrimary,
+                onTap: () => _sendQuery('그 다음 주의할 점과 병원 가야 하는 기준이 뭐예요?'),
               ),
-              ActionChip(
-                label: const Text('주변 응급실 보기 →'),
-                labelStyle: const TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  color: FirstAidTokens.brandBlue,
-                ),
-                backgroundColor: FirstAidTokens.brandBlueSoft,
-                side: BorderSide.none,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(FirstAidTokens.radiusPill),
-                ),
-                onPressed: widget.onNavigateToFacilities,
+              _QuickFollowupPill(
+                label: '응급실 →',
+                bg: FirstAidTokens.brandBlueSoft,
+                fg: FirstAidTokens.brandBlue,
+                onTap: widget.onNavigateToFacilities,
               ),
             ],
           ),
         ],
-        const SizedBox(height: 14),
+        const SizedBox(height: 18),
       ],
     );
   }
 
-  Widget _buildVisionSummaryCard(VisionAnalysisResult vision) {
+  Widget _buildVisionSummaryLine(VisionAnalysisResult vision) {
     final bool isNonMedical = !vision.isMedicalRelevant;
-    final bool isLowConfidence = vision.confidence == 'low';
-    final Color bg = isNonMedical
-        ? FirstAidTokens.surfaceSubtle
-        : FirstAidTokens.brandBlueSoft;
-    final Color border = isNonMedical
-        ? FirstAidTokens.borderDefault
-        : FirstAidTokens.brandBlue.withValues(alpha: 0.35);
     final Color accent = isNonMedical
-        ? FirstAidTokens.textSecondary
+        ? FirstAidTokens.textMuted
         : FirstAidTokens.brandBlue;
 
-    return Container(
+    final String summaryText;
+    if (isNonMedical) {
+      summaryText = '응급처치 대상 사진이 아닌 것 같아요';
+    } else if (vision.observedSigns.isNotEmpty) {
+      summaryText = '사진 확인 · ${vision.observedSigns.take(3).join(', ')}';
+    } else {
+      summaryText = '사진 확인 · ${vision.visualSummary}';
+    }
+
+    return Padding(
       key: const ValueKey('vision_observation_card'),
-      width: double.infinity,
-      padding: const EdgeInsets.all(11),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: border),
-      ),
-      child: Column(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Icon(Icons.photo_camera_outlined, size: 15, color: accent),
-              const SizedBox(width: 5),
-              Expanded(
-                child: Text(
-                  isNonMedical
-                      ? '사진 관찰 결과 · 응급처치 대상 아님'
-                      : '사진 시각 관찰 (참고용 · 서버 미저장)',
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w700,
-                    color: accent,
-                  ),
-                ),
-              ),
-              if (vision.elapsedMs != null)
-                Text(
-                  '${(vision.elapsedMs! / 1000).toStringAsFixed(1)}s',
-                  style: const TextStyle(
-                    fontSize: 10.5,
-                    color: FirstAidTokens.textMuted,
-                  ),
-                ),
-            ],
+          Padding(
+            padding: const EdgeInsets.only(top: 3),
+            child: Icon(Icons.photo_camera_outlined, size: 18, color: accent),
           ),
-          const SizedBox(height: 5),
-          Text(
-            vision.visualSummary,
-            style: const TextStyle(
-              fontSize: 12,
-              height: 1.45,
-              color: FirstAidTokens.textPrimary,
-            ),
-          ),
-          if (vision.observedSigns.isNotEmpty) ...[
-            const SizedBox(height: 6),
-            Wrap(
-              spacing: 5,
-              runSpacing: 5,
-              children: vision.observedSigns
-                  .map(
-                    (sign) => Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: FirstAidTokens.surfaceCard,
-                        borderRadius: BorderRadius.circular(FirstAidTokens.radiusPill),
-                        border: Border.all(color: border),
-                      ),
-                      child: Text(
-                        sign,
-                        style: TextStyle(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w600,
-                          color: accent,
-                        ),
-                      ),
-                    ),
-                  )
-                  .toList(),
-            ),
-          ],
-          if (isLowConfidence && !isNonMedical) ...[
-            const SizedBox(height: 6),
-            const Text(
-              '※ 사진이 다소 흐리거나 어둡습니다. 밝은 곳에서 가까이 재촬영하거나 통증·원인을 함께 알려주세요.',
+          const SizedBox(width: 7),
+          Expanded(
+            child: Text(
+              summaryText,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                fontSize: 11,
+                fontSize: 16.5,
+                height: 1.4,
                 fontWeight: FontWeight.w600,
-                color: FirstAidTokens.urgentAmber,
+                color: isNonMedical
+                    ? FirstAidTokens.textMuted
+                    : FirstAidTokens.textSecondary,
               ),
-            ),
-          ],
-          const SizedBox(height: 5),
-          Text(
-            vision.cautionNote,
-            style: const TextStyle(
-              fontSize: 10.5,
-              color: FirstAidTokens.textMuted,
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _QuickFollowupPill extends StatelessWidget {
+  const _QuickFollowupPill({
+    required this.label,
+    required this.bg,
+    required this.fg,
+    required this.onTap,
+  });
+
+  final String label;
+  final Color bg;
+  final Color fg;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: bg,
+      borderRadius: BorderRadius.circular(FirstAidTokens.radiusPill),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 16.5,
+              fontWeight: FontWeight.w700,
+              color: fg,
+            ),
+          ),
+        ),
       ),
     );
   }

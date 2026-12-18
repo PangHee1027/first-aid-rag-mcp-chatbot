@@ -494,93 +494,90 @@ class _FacilitiesScreenState extends State<FacilitiesScreen> {
     return Column(
       children: [
         const EmergencyHeaderBar(
-          title: '주변 응급실 · AED 조회',
-          subtitle: '실시간 지도 · 마커를 눌러 상세 정보를 확인하세요',
+          title: '응급실 · AED',
         ),
         Expanded(
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 18),
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 22),
             children: [
               // 1. 위치 선택 + 현위치 GPS 버튼
               Row(
                 children: [
                   Expanded(
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(12),
-                      onTap: () => _openLocationPickerSheet(),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 10,
-                        ),
-                        decoration: BoxDecoration(
-                          color: FirstAidTokens.surfaceCard,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: FirstAidTokens.borderDefault),
-                        ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Expanded(
-                              child: Text(
-                                _locationLabel,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: FirstAidTokens.textPrimary,
+                    child: Material(
+                      color: FirstAidTokens.surfaceCard,
+                      borderRadius: BorderRadius.circular(16),
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        onTap: () => _openLocationPickerSheet(),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 13,
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  _locationLabel,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 17.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: FirstAidTokens.textPrimary,
+                                  ),
                                 ),
                               ),
-                            ),
-                            const SizedBox(width: 6),
-                            const Text(
-                              '변경 ▾',
-                              style: TextStyle(
-                                fontSize: 11,
+                              const SizedBox(width: 6),
+                              const Icon(
+                                Icons.keyboard_arrow_down_rounded,
+                                size: 20,
                                 color: FirstAidTokens.textMuted,
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
                     ),
                   ),
                   const SizedBox(width: 8),
-                  FilledButton.tonalIcon(
-                    onPressed: _isLoading ? null : _detectCurrentGps,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: FirstAidTokens.brandBlueSoft,
-                      foregroundColor: FirstAidTokens.brandBlue,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 11,
+                  SizedBox(
+                    height: 52,
+                    child: FilledButton.tonalIcon(
+                      onPressed: _isLoading ? null : _detectCurrentGps,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: FirstAidTokens.brandBlueSoft,
+                        foregroundColor: FirstAidTokens.brandBlue,
+                        elevation: 0,
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
+                        ),
                       ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
+                      icon: const Icon(Icons.my_location_rounded, size: 20),
+                      label: const Text(
+                        '현위치',
+                        style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700),
                       ),
-                    ),
-                    icon: const Icon(Icons.my_location_rounded, size: 16),
-                    label: const Text(
-                      '현위치',
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 12),
 
               // 2. 세그먼트 토글 (응급실 | AED)
               Container(
                 padding: const EdgeInsets.all(4),
                 decoration: BoxDecoration(
                   color: FirstAidTokens.surfaceSubtle,
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(14),
                 ),
                 child: Row(
                   children: [
                     _buildSegmentTab(
-                      label: '주변 응급실 (${res?.emergencyRooms.length ?? 0})',
+                      label: '응급실 (${res?.emergencyRooms.length ?? 0})',
                       selected: !_showAedTab,
                       activeColor: FirstAidTokens.emergencyRed,
                       onTap: () {
@@ -591,7 +588,7 @@ class _FacilitiesScreenState extends State<FacilitiesScreen> {
                       },
                     ),
                     _buildSegmentTab(
-                      label: '자동심장충격기 AED (${res?.aeds.length ?? 0})',
+                      label: 'AED (${res?.aeds.length ?? 0})',
                       selected: _showAedTab,
                       activeColor: FirstAidTokens.safeTeal,
                       onTap: () {
@@ -604,49 +601,48 @@ class _FacilitiesScreenState extends State<FacilitiesScreen> {
                   ],
                 ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 14),
 
               // 3. 실제 인터랙티브 지도 (OpenStreetMap + 클릭 가능한 응급실/AED 마커)
               _buildRealInteractiveMap(res),
 
               // 4. 지도에서 점(마커)을 클릭했을 때 즉시 표시되는 상세 정보 카드
               if (_selectedPin != null) ...[
-                const SizedBox(height: 10),
+                const SizedBox(height: 12),
                 _buildSelectedPinInfoCard(_selectedPin!),
               ],
 
-              const SizedBox(height: 14),
+              const SizedBox(height: 18),
 
-              // 5. 목록 헤더 + 라이브 모드 배지
+              // 5. 목록 헤더 + 실시간 상태 배지
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Text(
-                    _showAedTab ? '가까운 AED 설치 위치' : '가까운 응급의료기관',
+                    _showAedTab ? '가까운 AED' : '가까운 응급실',
                     style: const TextStyle(
-                      fontSize: 13,
+                      fontSize: 21,
                       fontWeight: FontWeight.w700,
                       color: FirstAidTokens.textPrimary,
+                      letterSpacing: -0.4,
                     ),
                   ),
                   if (activeMode != null)
                     Container(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 3,
+                        horizontal: 12,
+                        vertical: 5,
                       ),
                       decoration: BoxDecoration(
                         color: activeMode == 'live_openapi'
                             ? FirstAidTokens.safeTealSoft
-                            : FirstAidTokens.surfaceSubtle,
+                            : FirstAidTokens.surfaceCard,
                         borderRadius: BorderRadius.circular(999),
                       ),
                       child: Text(
-                        activeMode == 'live_openapi'
-                            ? '● 실시간 공공데이터 연동'
-                            : '공식 디렉터리 폴백',
+                        activeMode == 'live_openapi' ? '● 실시간' : '기준 정보',
                         style: TextStyle(
-                          fontSize: 10,
+                          fontSize: 14.5,
                           fontWeight: FontWeight.w700,
                           color: activeMode == 'live_openapi'
                               ? FirstAidTokens.safeTeal
@@ -656,7 +652,7 @@ class _FacilitiesScreenState extends State<FacilitiesScreen> {
                     ),
                 ],
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 10),
 
               if (_isLoading)
                 const Padding(
@@ -665,15 +661,15 @@ class _FacilitiesScreenState extends State<FacilitiesScreen> {
                 )
               else if (_errorMsg != null)
                 Container(
-                  padding: const EdgeInsets.all(14),
+                  padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
                     color: FirstAidTokens.emergencyRedSoft,
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(16),
                   ),
                   child: Text(
                     _errorMsg!,
                     style: const TextStyle(
-                      fontSize: 12,
+                      fontSize: 13.5,
                       color: FirstAidTokens.emergencyRed,
                     ),
                   ),
@@ -698,37 +694,6 @@ class _FacilitiesScreenState extends State<FacilitiesScreen> {
                         ),
                       ),
               ],
-
-              const SizedBox(height: 10),
-              // 6. AED 안전 안내 배너
-              Container(
-                padding: const EdgeInsets.all(11),
-                decoration: BoxDecoration(
-                  color: FirstAidTokens.safeTealSoft,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: const Row(
-                  children: [
-                    Icon(
-                      Icons.bolt_rounded,
-                      size: 18,
-                      color: FirstAidTokens.safeTeal,
-                    ),
-                    SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        '심정지 시 혼자 AED를 찾으러 가지 말고 즉시 가슴압박을 시작하며 주변에 지하철역·관리사무소 AED를 요청하세요.',
-                        style: TextStyle(
-                          fontSize: 11,
-                          height: 1.4,
-                          fontWeight: FontWeight.w600,
-                          color: FirstAidTokens.safeTeal,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
             ],
           ),
         ),
@@ -740,13 +705,12 @@ class _FacilitiesScreenState extends State<FacilitiesScreen> {
     final markers = _buildMarkers(res);
 
     return ClipRRect(
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: BorderRadius.circular(20),
       child: Container(
-        height: 265,
+        height: 268,
         decoration: BoxDecoration(
-          color: const Color(0xFFE2E8F0),
-          border: Border.all(color: FirstAidTokens.borderDefault),
-          borderRadius: BorderRadius.circular(16),
+          color: const Color(0xFFE5E8EB),
+          borderRadius: BorderRadius.circular(20),
         ),
         child: Stack(
           children: [
@@ -873,24 +837,30 @@ class _FacilitiesScreenState extends State<FacilitiesScreen> {
       final dist = _formatDistance(a.distanceKm, a.distanceM);
       return Container(
         key: const ValueKey('selected_pin_card'),
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
-          color: FirstAidTokens.safeTealSoft,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: FirstAidTokens.safeTeal, width: 1.5),
+          color: FirstAidTokens.surfaceCard,
+          borderRadius: BorderRadius.circular(20),
+          boxShadow: [
+            BoxShadow(
+              color: FirstAidTokens.safeTeal.withValues(alpha: 0.12),
+              blurRadius: 14,
+              offset: const Offset(0, 4),
+            ),
+          ],
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
-                const Icon(Icons.bolt_rounded, size: 18, color: FirstAidTokens.safeTeal),
+                const Icon(Icons.bolt_rounded, size: 20, color: FirstAidTokens.safeTeal),
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
                     '선택한 AED · ${a.org}',
                     style: const TextStyle(
-                      fontSize: 13.5,
+                      fontSize: 19.5,
                       fontWeight: FontWeight.w700,
                       color: FirstAidTokens.textPrimary,
                     ),
@@ -900,7 +870,7 @@ class _FacilitiesScreenState extends State<FacilitiesScreen> {
                   Text(
                     dist,
                     style: const TextStyle(
-                      fontSize: 12,
+                      fontSize: 17.5,
                       fontWeight: FontWeight.w700,
                       color: FirstAidTokens.safeTeal,
                     ),
@@ -908,30 +878,30 @@ class _FacilitiesScreenState extends State<FacilitiesScreen> {
                 IconButton(
                   visualDensity: VisualDensity.compact,
                   padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-                  icon: const Icon(Icons.close_rounded, size: 18),
+                  constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                  icon: const Icon(Icons.close_rounded, size: 22),
                   onPressed: () => setState(() => _selectedPin = null),
                 ),
               ],
             ),
-            const SizedBox(height: 4),
+            const SizedBox(height: 8),
             Text(
               '설치 위치: ${a.place}',
               style: const TextStyle(
-                fontSize: 12.5,
+                fontSize: 17.5,
                 fontWeight: FontWeight.w700,
                 color: FirstAidTokens.safeTeal,
               ),
             ),
-            const SizedBox(height: 2),
+            const SizedBox(height: 4),
             Text(
               a.address,
-              style: const TextStyle(fontSize: 11.5, color: FirstAidTokens.textSecondary),
+              style: const TextStyle(fontSize: 15.5, color: FirstAidTokens.textSecondary),
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 14),
             Wrap(
               spacing: 8,
-              runSpacing: 6,
+              runSpacing: 8,
               children: [
                 if (a.tel.isNotEmpty)
                   FilledButton.icon(
@@ -939,29 +909,25 @@ class _FacilitiesScreenState extends State<FacilitiesScreen> {
                     style: FilledButton.styleFrom(
                       backgroundColor: FirstAidTokens.safeTeal,
                       foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      elevation: 0,
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
                       minimumSize: Size.zero,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
                     ),
-                    icon: const Icon(Icons.phone_rounded, size: 15),
-                    label: Text(a.tel, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700)),
+                    icon: const Icon(Icons.phone_rounded, size: 18),
+                    label: Text(a.tel, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
                   ),
                 if (a.kakaoMapUrl != null)
-                  OutlinedButton(
-                    onPressed: () => launchExternalMapUrl(context, a.kakaoMapUrl!),
-                    style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-                      minimumSize: Size.zero,
-                    ),
-                    child: const Text('카카오맵 길찾기', style: TextStyle(fontSize: 11.5)),
+                  _MapMiniButton(
+                    label: '카카오맵 길찾기',
+                    onTap: () => launchExternalMapUrl(context, a.kakaoMapUrl!),
                   ),
                 if (a.naverMapUrl != null)
-                  OutlinedButton(
-                    onPressed: () => launchExternalMapUrl(context, a.naverMapUrl!),
-                    style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-                      minimumSize: Size.zero,
-                    ),
-                    child: const Text('네이버지도', style: TextStyle(fontSize: 11.5)),
+                  _MapMiniButton(
+                    label: '네이버지도',
+                    onTap: () => launchExternalMapUrl(context, a.naverMapUrl!),
                   ),
               ],
             ),
@@ -974,24 +940,30 @@ class _FacilitiesScreenState extends State<FacilitiesScreen> {
     final dist = _formatDistance(er.distanceKm, er.distanceM);
     return Container(
       key: const ValueKey('selected_pin_card'),
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: FirstAidTokens.emergencyRedSoft,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: FirstAidTokens.emergencyRed, width: 1.5),
+        color: FirstAidTokens.surfaceCard,
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [
+          BoxShadow(
+            color: FirstAidTokens.emergencyRed.withValues(alpha: 0.12),
+            blurRadius: 14,
+            offset: const Offset(0, 4),
+          ),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              const Icon(Icons.local_hospital_rounded, size: 18, color: FirstAidTokens.emergencyRed),
+              const Icon(Icons.local_hospital_rounded, size: 20, color: FirstAidTokens.emergencyRed),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
                   er.name,
                   style: const TextStyle(
-                    fontSize: 13.5,
+                    fontSize: 19.5,
                     fontWeight: FontWeight.w700,
                     color: FirstAidTokens.textPrimary,
                   ),
@@ -1001,7 +973,7 @@ class _FacilitiesScreenState extends State<FacilitiesScreen> {
                 Text(
                   dist,
                   style: const TextStyle(
-                    fontSize: 12,
+                    fontSize: 17.5,
                     fontWeight: FontWeight.w700,
                     color: FirstAidTokens.emergencyRed,
                   ),
@@ -1009,28 +981,28 @@ class _FacilitiesScreenState extends State<FacilitiesScreen> {
               IconButton(
                 visualDensity: VisualDensity.compact,
                 padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-                icon: const Icon(Icons.close_rounded, size: 18),
+                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                icon: const Icon(Icons.close_rounded, size: 22),
                 onPressed: () => setState(() => _selectedPin = null),
               ),
             ],
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: 8),
           Text(
             er.address,
-            style: const TextStyle(fontSize: 11.5, color: FirstAidTokens.textSecondary),
+            style: const TextStyle(fontSize: 15.5, color: FirstAidTokens.textSecondary),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 10),
           Wrap(
             spacing: 6,
             runSpacing: 6,
             children: [
               if (er.availableErBeds != null)
                 _InfoPill(
-                  text: '실시간 가용병상 ${er.availableErBeds}',
+                  text: '가용병상 ${er.availableErBeds}',
                   bg: er.availableErBeds! > 0
                       ? FirstAidTokens.safeTealSoft
-                      : FirstAidTokens.surfaceCard,
+                      : FirstAidTokens.emergencyRedSoft,
                   fg: er.availableErBeds! > 0
                       ? FirstAidTokens.safeTeal
                       : FirstAidTokens.emergencyRed,
@@ -1049,10 +1021,10 @@ class _FacilitiesScreenState extends State<FacilitiesScreen> {
                 ),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
           Wrap(
             spacing: 8,
-            runSpacing: 6,
+            runSpacing: 8,
             children: [
               if (er.tel.isNotEmpty)
                 FilledButton.icon(
@@ -1060,31 +1032,25 @@ class _FacilitiesScreenState extends State<FacilitiesScreen> {
                   style: FilledButton.styleFrom(
                     backgroundColor: FirstAidTokens.emergencyRed,
                     foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    elevation: 0,
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
                     minimumSize: Size.zero,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
                   ),
                   icon: const Icon(Icons.phone_rounded, size: 15),
-                  label: Text(er.tel, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700)),
+                  label: Text(er.tel, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
                 ),
               if (er.kakaoMapUrl != null)
-                OutlinedButton(
-                  onPressed: () => launchExternalMapUrl(context, er.kakaoMapUrl!),
-                  style: OutlinedButton.styleFrom(
-                    backgroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-                    minimumSize: Size.zero,
-                  ),
-                  child: const Text('카카오맵 길찾기', style: TextStyle(fontSize: 11.5)),
+                _MapMiniButton(
+                  label: '카카오맵 길찾기',
+                  onTap: () => launchExternalMapUrl(context, er.kakaoMapUrl!),
                 ),
               if (er.naverMapUrl != null)
-                OutlinedButton(
-                  onPressed: () => launchExternalMapUrl(context, er.naverMapUrl!),
-                  style: OutlinedButton.styleFrom(
-                    backgroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-                    minimumSize: Size.zero,
-                  ),
-                  child: const Text('네이버지도', style: TextStyle(fontSize: 11.5)),
+                _MapMiniButton(
+                  label: '네이버지도',
+                  onTap: () => launchExternalMapUrl(context, er.naverMapUrl!),
                 ),
             ],
           ),
@@ -1102,17 +1068,27 @@ class _FacilitiesScreenState extends State<FacilitiesScreen> {
     return Expanded(
       child: GestureDetector(
         onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 8),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 140),
+          padding: const EdgeInsets.symmetric(vertical: 10),
           decoration: BoxDecoration(
             color: selected ? FirstAidTokens.surfaceCard : Colors.transparent,
-            borderRadius: BorderRadius.circular(9),
+            borderRadius: BorderRadius.circular(11),
+            boxShadow: selected
+                ? [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.05),
+                      blurRadius: 6,
+                      offset: const Offset(0, 2),
+                    ),
+                  ]
+                : null,
           ),
           alignment: Alignment.center,
           child: Text(
             label,
             style: TextStyle(
-              fontSize: 12,
+              fontSize: 17,
               fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
               color: selected ? activeColor : FirstAidTokens.textSecondary,
             ),
@@ -1129,138 +1105,127 @@ class _FacilitiesScreenState extends State<FacilitiesScreen> {
   }) {
     final dist = _formatDistance(item.distanceKm, item.distanceM);
 
-    return InkWell(
-      borderRadius: BorderRadius.circular(14),
-      onTap: () => _selectErPin(item),
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 10),
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: selected ? FirstAidTokens.emergencyRedSoft : FirstAidTokens.surfaceCard,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: selected
-                ? FirstAidTokens.emergencyRed
-                : (featured
-                    ? FirstAidTokens.emergencyRedBorder
-                    : FirstAidTokens.borderDefault),
-            width: selected ? 1.5 : 1.0,
-          ),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Material(
+        color: selected
+            ? FirstAidTokens.emergencyRedSoft
+            : FirstAidTokens.surfaceCard,
+        borderRadius: BorderRadius.circular(20),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => _selectErPin(item),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
+                Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Flexible(
-                            child: Text(
-                              item.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w700,
-                                color: FirstAidTokens.textPrimary,
+                          Row(
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  item.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 19.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: FirstAidTokens.textPrimary,
+                                    letterSpacing: -0.4,
+                                  ),
+                                ),
                               ),
+                              if (dist.isNotEmpty) ...[
+                                const SizedBox(width: 8),
+                                Text(
+                                  dist,
+                                  style: const TextStyle(
+                                    fontSize: 17,
+                                    fontWeight: FontWeight.w700,
+                                    color: FirstAidTokens.emergencyRed,
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                          const SizedBox(height: 5),
+                          Text(
+                            item.address,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 15.5,
+                              color: FirstAidTokens.textSecondary,
                             ),
                           ),
-                          if (dist.isNotEmpty) ...[
-                            const SizedBox(width: 6),
-                            Text(
-                              dist,
-                              style: const TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w700,
-                                color: FirstAidTokens.emergencyRed,
-                              ),
-                            ),
-                          ],
                         ],
                       ),
-                      const SizedBox(height: 3),
-                      Text(
-                        item.address,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 11,
-                          color: FirstAidTokens.textSecondary,
+                    ),
+                    if (item.tel.isNotEmpty) ...[
+                      const SizedBox(width: 8),
+                      IconButton(
+                        tooltip: '${item.name} 전화 (${item.tel})',
+                        style: IconButton.styleFrom(
+                          backgroundColor: FirstAidTokens.brandBlueSoft,
+                          foregroundColor: FirstAidTokens.brandBlue,
+                          shape: const CircleBorder(),
                         ),
+                        icon: const Icon(Icons.phone_rounded, size: 19),
+                        onPressed: () =>
+                            launchPhoneCall(context, item.tel, label: item.name),
                       ),
                     ],
-                  ),
+                  ],
                 ),
-                if (item.tel.isNotEmpty)
-                  IconButton(
-                    tooltip: '${item.name} 전화 (${item.tel})',
-                    style: IconButton.styleFrom(
-                      backgroundColor: FirstAidTokens.brandBlueSoft,
-                      foregroundColor: FirstAidTokens.brandBlue,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    if (item.availableErBeds != null)
+                      _InfoPill(
+                        text: '가용병상 ${item.availableErBeds}',
+                        bg: item.availableErBeds! > 0
+                            ? FirstAidTokens.safeTealSoft
+                            : FirstAidTokens.emergencyRedSoft,
+                        fg: item.availableErBeds! > 0
+                            ? FirstAidTokens.safeTeal
+                            : FirstAidTokens.emergencyRed,
                       ),
-                    ),
-                    icon: const Icon(Icons.phone_outlined, size: 18),
-                    onPressed: () =>
-                        launchPhoneCall(context, item.tel, label: item.name),
-                  ),
+                    if (item.ctAvailable == 'Y')
+                      const _InfoPill(
+                        text: 'CT 가능',
+                        bg: FirstAidTokens.brandBlueSoft,
+                        fg: FirstAidTokens.brandBlue,
+                      ),
+                    if (item.mriAvailable == 'Y')
+                      const _InfoPill(
+                        text: 'MRI 가능',
+                        bg: FirstAidTokens.brandBlueSoft,
+                        fg: FirstAidTokens.brandBlue,
+                      ),
+                    if (item.kakaoMapUrl != null)
+                      _MapMiniButton(
+                        label: '카카오맵',
+                        onTap: () => launchExternalMapUrl(context, item.kakaoMapUrl!),
+                      ),
+                    if (item.naverMapUrl != null)
+                      _MapMiniButton(
+                        label: '네이버지도',
+                        onTap: () => launchExternalMapUrl(context, item.naverMapUrl!),
+                      ),
+                  ],
+                ),
               ],
             ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                if (item.availableErBeds != null)
-                  _InfoPill(
-                    text: '실시간 가용병상 ${item.availableErBeds}',
-                    bg: item.availableErBeds! > 0
-                        ? FirstAidTokens.safeTealSoft
-                        : FirstAidTokens.emergencyRedSoft,
-                    fg: item.availableErBeds! > 0
-                        ? FirstAidTokens.safeTeal
-                        : FirstAidTokens.emergencyRed,
-                  ),
-                if (item.ctAvailable == 'Y')
-                  const _InfoPill(
-                    text: 'CT 가능',
-                    bg: FirstAidTokens.brandBlueSoft,
-                    fg: FirstAidTokens.brandBlue,
-                  ),
-                if (item.mriAvailable == 'Y')
-                  const _InfoPill(
-                    text: 'MRI 가능',
-                    bg: FirstAidTokens.brandBlueSoft,
-                    fg: FirstAidTokens.brandBlue,
-                  ),
-                if (item.tel.isNotEmpty)
-                  Text(
-                    item.tel,
-                    style: const TextStyle(
-                      fontSize: 11,
-                      color: FirstAidTokens.textMuted,
-                    ),
-                  ),
-                if (item.kakaoMapUrl != null)
-                  _MapMiniButton(
-                    label: '카카오맵',
-                    onTap: () => launchExternalMapUrl(context, item.kakaoMapUrl!),
-                  ),
-                if (item.naverMapUrl != null)
-                  _MapMiniButton(
-                    label: '네이버지도',
-                    onTap: () => launchExternalMapUrl(context, item.naverMapUrl!),
-                  ),
-              ],
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -1273,115 +1238,112 @@ class _FacilitiesScreenState extends State<FacilitiesScreen> {
   }) {
     final dist = _formatDistance(item.distanceKm, item.distanceM);
 
-    return InkWell(
-      borderRadius: BorderRadius.circular(14),
-      onTap: () => _selectAedPin(item),
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 10),
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: selected ? FirstAidTokens.safeTealSoft : FirstAidTokens.surfaceCard,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: selected
-                ? FirstAidTokens.safeTeal
-                : (featured
-                    ? FirstAidTokens.safeTeal.withValues(alpha: 0.5)
-                    : FirstAidTokens.borderDefault),
-            width: selected ? 1.5 : 1.0,
-          ),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Material(
+        color: selected
+            ? FirstAidTokens.safeTealSoft
+            : FirstAidTokens.surfaceCard,
+        borderRadius: BorderRadius.circular(20),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => _selectAedPin(item),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
+                Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Flexible(
-                            child: Text(
-                              item.org,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w700,
-                                color: FirstAidTokens.textPrimary,
+                          Row(
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  item.org,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 19.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: FirstAidTokens.textPrimary,
+                                    letterSpacing: -0.4,
+                                  ),
+                                ),
                               ),
+                              if (dist.isNotEmpty) ...[
+                                const SizedBox(width: 8),
+                                Text(
+                                  dist,
+                                  style: const TextStyle(
+                                    fontSize: 17,
+                                    fontWeight: FontWeight.w700,
+                                    color: FirstAidTokens.safeTeal,
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                          const SizedBox(height: 5),
+                          Text(
+                            item.place,
+                            style: const TextStyle(
+                              fontSize: 17,
+                              fontWeight: FontWeight.w600,
+                              color: FirstAidTokens.safeTeal,
                             ),
                           ),
-                          if (dist.isNotEmpty) ...[
-                            const SizedBox(width: 6),
-                            Text(
-                              dist,
-                              style: const TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w700,
-                                color: FirstAidTokens.safeTeal,
-                              ),
+                          const SizedBox(height: 4),
+                          Text(
+                            item.address,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 15,
+                              color: FirstAidTokens.textSecondary,
                             ),
-                          ],
+                          ),
                         ],
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        item.place,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: FirstAidTokens.safeTeal,
+                    ),
+                    if (item.tel.isNotEmpty) ...[
+                      const SizedBox(width: 8),
+                      IconButton(
+                        tooltip: '${item.org} 전화 (${item.tel})',
+                        style: IconButton.styleFrom(
+                          backgroundColor: FirstAidTokens.safeTealSoft,
+                          foregroundColor: FirstAidTokens.safeTeal,
+                          shape: const CircleBorder(),
                         ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        item.address,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 11,
-                          color: FirstAidTokens.textSecondary,
-                        ),
+                        icon: const Icon(Icons.phone_rounded, size: 19),
+                        onPressed: () =>
+                            launchPhoneCall(context, item.tel, label: item.org),
                       ),
                     ],
-                  ),
+                  ],
                 ),
-                if (item.tel.isNotEmpty)
-                  IconButton(
-                    tooltip: '${item.org} 전화 (${item.tel})',
-                    style: IconButton.styleFrom(
-                      backgroundColor: FirstAidTokens.safeTealSoft,
-                      foregroundColor: FirstAidTokens.safeTeal,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 6,
+                  children: [
+                    if (item.kakaoMapUrl != null)
+                      _MapMiniButton(
+                        label: '카카오맵 길찾기',
+                        onTap: () => launchExternalMapUrl(context, item.kakaoMapUrl!),
                       ),
-                    ),
-                    icon: const Icon(Icons.phone_outlined, size: 18),
-                    onPressed: () =>
-                        launchPhoneCall(context, item.tel, label: item.org),
-                  ),
+                    if (item.naverMapUrl != null)
+                      _MapMiniButton(
+                        label: '네이버지도',
+                        onTap: () => launchExternalMapUrl(context, item.naverMapUrl!),
+                      ),
+                  ],
+                ),
               ],
             ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 6,
-              children: [
-                if (item.kakaoMapUrl != null)
-                  _MapMiniButton(
-                    label: '카카오맵 길찾기',
-                    onTap: () => launchExternalMapUrl(context, item.kakaoMapUrl!),
-                  ),
-                if (item.naverMapUrl != null)
-                  _MapMiniButton(
-                    label: '네이버지도',
-                    onTap: () => launchExternalMapUrl(context, item.naverMapUrl!),
-                  ),
-              ],
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -1430,14 +1392,14 @@ class _InfoPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       decoration: BoxDecoration(
         color: bg,
         borderRadius: BorderRadius.circular(999),
       ),
       child: Text(
         text,
-        style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: fg),
+        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: fg),
       ),
     );
   }
@@ -1451,21 +1413,21 @@ class _MapMiniButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(8),
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-        decoration: BoxDecoration(
-          color: FirstAidTokens.surfaceSubtle,
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Text(
-          label,
-          style: const TextStyle(
-            fontSize: 10.5,
-            fontWeight: FontWeight.w600,
-            color: FirstAidTokens.textPrimary,
+    return Material(
+      color: FirstAidTokens.surfaceSubtle,
+      borderRadius: BorderRadius.circular(12),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+          child: Text(
+            label,
+            style: const TextStyle(
+              fontSize: 15.5,
+              fontWeight: FontWeight.w700,
+              color: FirstAidTokens.textPrimary,
+            ),
           ),
         ),
       ),

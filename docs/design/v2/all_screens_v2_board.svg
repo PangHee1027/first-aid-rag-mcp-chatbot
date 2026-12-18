@@ -1,0 +1,506 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="2740" height="1280" viewBox="0 0 2740 1280">
+  <rect x="0" y="0" width="2740" height="1280" fill="#E8ECF0" />
+  <text x="60" y="68" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="34" font-weight="700" fill="#191F28" letter-spacing="-0.7">응급처치 AI 어시스턴트 — v2 리디자인 (Design A + Function C · 1.5x+ 타이포)</text>
+  <text x="60" y="106" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="18" font-weight="500" fill="#4E5968">원본 유지용 수정본 시안 · 토스/닥터나우 보더리스 화이트 시트 + 적십자식 25px 단계별 액션 카드 + 22px 절대 금지 블록 + 1줄 사진 확인</text>
+  <text x="60" y="146" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="20" font-weight="700" fill="#191F28">00. 스플래시 (v2)</text>
+  <g id="BoardFrame_1" transform="translate(60,164)">
+  <rect x="-1" y="-1" width="392" height="846" fill="none" rx="24" stroke="#CBD5E1" stroke-width="1.5" />
+  <g id="Screen_00_Splash_v2">
+  <rect x="0" y="0" width="390" height="844" fill="#FFFFFF" />
+  <g id="StatusBar">
+  <rect x="0" y="0" width="390" height="44" fill="#FFFFFF" />
+  <text x="24" y="28" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="15" font-weight="700" fill="#191F28">9:41</text>
+  <rect x="314" y="21" width="3" height="7" fill="#191F28" rx="1" />
+  <rect x="319" y="19" width="3" height="9" fill="#191F28" rx="1" />
+  <rect x="324" y="17" width="3" height="11" fill="#191F28" rx="1" />
+  <rect x="329" y="15" width="3" height="13" fill="#191F28" rx="1" />
+  <rect x="342" y="16" width="24" height="12" fill="none" rx="3" stroke="#191F28" stroke-width="1.5" />
+  <rect x="344" y="18" width="18" height="8" fill="#191F28" rx="1.5" />
+  <rect x="367" y="19" width="2" height="6" fill="#191F28" rx="1" />
+  </g>
+  <rect x="147" y="290" width="96" height="96" fill="#F04452" rx="26" />
+  <rect x="185" y="314" width="20" height="48" fill="#FFFFFF" rx="5" />
+  <rect x="171" y="328" width="48" height="20" fill="#FFFFFF" rx="5" />
+  <text x="195" y="434" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="32" font-weight="700" fill="#191F28" text-anchor="middle" letter-spacing="-0.7">응급처치 AI</text>
+  <text x="195" y="468" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="19" font-weight="500" fill="#4E5968" text-anchor="middle">한 단계씩 안내할게요</text>
+  <rect x="135" y="508" width="120" height="4" fill="#F2F4F6" rx="2" />
+  <rect x="135" y="508" width="66" height="4" fill="#3182F6" rx="2" />
+  </g>
+  </g>
+  <text x="500" y="146" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="20" font-weight="700" fill="#191F28">01-A. 응급 처치 시작 (v2)</text>
+  <g id="BoardFrame_2" transform="translate(500,164)">
+  <rect x="-1" y="-1" width="392" height="846" fill="none" rx="24" stroke="#CBD5E1" stroke-width="1.5" />
+  <g id="Screen_01A_PreChat_v2">
+  <rect x="0" y="0" width="390" height="844" fill="#F2F4F6" />
+  <g id="StatusBar">
+  <rect x="0" y="0" width="390" height="44" fill="#FFFFFF" />
+  <text x="24" y="28" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="15" font-weight="700" fill="#191F28">9:41</text>
+  <rect x="314" y="21" width="3" height="7" fill="#191F28" rx="1" />
+  <rect x="319" y="19" width="3" height="9" fill="#191F28" rx="1" />
+  <rect x="324" y="17" width="3" height="11" fill="#191F28" rx="1" />
+  <rect x="329" y="15" width="3" height="13" fill="#191F28" rx="1" />
+  <rect x="342" y="16" width="24" height="12" fill="none" rx="3" stroke="#191F28" stroke-width="1.5" />
+  <rect x="344" y="18" width="18" height="8" fill="#191F28" rx="1.5" />
+  <rect x="367" y="19" width="2" height="6" fill="#191F28" rx="1" />
+  </g>
+  <g id="HeaderBar">
+  <rect x="0" y="44" width="390" height="62" fill="#FFFFFF" />
+  <text x="20" y="84" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="25" font-weight="700" fill="#191F28" letter-spacing="-0.6">응급 처치</text>
+  <rect x="294" y="56" width="80" height="38" fill="#F04452" rx="19" />
+  <text x="334" y="81" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="17.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">119</text>
+  <circle cx="266" cy="75" r="18" fill="#F2F4F6" />
+  <text x="266" y="81" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="17" font-weight="700" fill="#4E5968" text-anchor="middle">♪</text>
+  </g>
+  <text x="20" y="162" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="30" font-weight="700" fill="#191F28" letter-spacing="-0.8">어떤 상황인가요?</text>
+  <g id="SymptomTile_1">
+  <rect x="20" y="194" width="169" height="90" fill="#FFFFFF" rx="20" />
+  <text x="38" y="246" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="20" font-weight="700" fill="#191F28" letter-spacing="-0.4">의식 없음</text>
+  </g>
+  <g id="SymptomTile_2">
+  <rect x="201" y="194" width="169" height="90" fill="#FFFFFF" rx="20" />
+  <text x="219" y="246" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="20" font-weight="700" fill="#191F28" letter-spacing="-0.4">숨 안 쉼</text>
+  </g>
+  <g id="SymptomTile_3">
+  <rect x="20" y="296" width="169" height="90" fill="#FFFFFF" rx="20" />
+  <text x="38" y="348" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="20" font-weight="700" fill="#191F28" letter-spacing="-0.4">목에 걸림</text>
+  </g>
+  <g id="SymptomTile_4">
+  <rect x="201" y="296" width="169" height="90" fill="#FFFFFF" rx="20" />
+  <text x="219" y="348" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="20" font-weight="700" fill="#191F28" letter-spacing="-0.4">심한 출혈</text>
+  </g>
+  <g id="SymptomTile_5">
+  <rect x="20" y="398" width="169" height="90" fill="#FFEEF0" rx="20" />
+  <text x="38" y="450" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="20" font-weight="700" fill="#F04452" letter-spacing="-0.4">호흡곤란</text>
+  <circle cx="163" cy="443" r="11" fill="#F04452" />
+  <text x="163" y="448" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="14" font-weight="700" fill="#FFFFFF" text-anchor="middle">✓</text>
+  </g>
+  <g id="SymptomTile_6">
+  <rect x="201" y="398" width="169" height="90" fill="#FFFFFF" rx="20" />
+  <text x="219" y="450" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="20" font-weight="700" fill="#191F28" letter-spacing="-0.4">화상·외상</text>
+  </g>
+  <g id="OptionalHistoryAccordion">
+  <rect x="20" y="514" width="350" height="58" fill="#FFFFFF" rx="20" />
+  <circle cx="48" cy="543" r="10" fill="none" stroke="#8B95A1" stroke-width="1.8" />
+  <text x="48" y="548" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="15" font-weight="700" fill="#8B95A1" text-anchor="middle">+</text>
+  <text x="68" y="549" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="17.5" font-weight="600" fill="#4E5968">연령·병력 추가 (선택)</text>
+  <text x="348" y="550" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="20" font-weight="700" fill="#8B95A1" text-anchor="middle">⌄</text>
+  </g>
+  <g id="PrimaryCTA">
+  <rect x="20" y="594" width="350" height="60" fill="#3182F6" rx="18" />
+  <text x="195" y="631" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="20" font-weight="700" fill="#FFFFFF" text-anchor="middle" letter-spacing="-0.3">증상 1개 안내 시작</text>
+  </g>
+  <g id="MultimodalInputBar">
+  <rect x="0" y="704" width="390" height="72" fill="#FFFFFF" />
+  <line x1="0" y1="704" x2="390" y2="704" stroke="#E5E8EB" stroke-width="1" />
+  <rect x="14" y="716" width="306" height="48" fill="#F2F4F6" rx="24" />
+  <rect x="28" y="731" width="22" height="16" fill="none" rx="4" stroke="#4E5968" stroke-width="2" />
+  <circle cx="39" cy="739" r="4" fill="none" stroke="#4E5968" stroke-width="2" />
+  <text x="64" y="746" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="16.5" font-weight="500" fill="#8B95A1">증상을 입력·말하기</text>
+  <rect x="292" y="729" width="10" height="15" fill="#4E5968" rx="5" />
+  <path d="M 288 740 A 9 9 0 0 0 306 740" fill="none" stroke="#4E5968" stroke-width="2" />
+  <circle cx="352" cy="740" r="24" fill="#3182F6" />
+  <text x="352" y="747" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="22" font-weight="700" fill="#FFFFFF" text-anchor="middle">↑</text>
+  </g>
+  <g id="BottomNav">
+  <rect x="0" y="776" width="390" height="68" fill="#FFFFFF" />
+  <line x1="0" y1="776" x2="390" y2="776" stroke="#E5E8EB" stroke-width="1" />
+  <rect x="54" y="788" width="22" height="17" fill="#191F28" rx="5" />
+  <polygon points="61,805 67,805 61,810" fill="#191F28" />
+  <text x="65" y="830" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="14" font-weight="700" fill="#191F28" text-anchor="middle">응급 처치</text>
+  <polygon points="195,787 183,798 207,798" fill="#8B95A1" />
+  <rect x="186" y="797" width="18" height="12" fill="#8B95A1" rx="2" />
+  <text x="195" y="830" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="14" font-weight="500" fill="#8B95A1" text-anchor="middle">119 홈</text>
+  <circle cx="325" cy="796" r="9" fill="#8B95A1" />
+  <circle cx="325" cy="796" r="3.5" fill="#FFFFFF" />
+  <text x="325" y="830" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="14" font-weight="500" fill="#8B95A1" text-anchor="middle">응급실·AED</text>
+  </g>
+  </g>
+  </g>
+  <text x="940" y="146" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="20" font-weight="700" fill="#191F28">01-B. 119 패닉 액션 카드 (v2)</text>
+  <g id="BoardFrame_3" transform="translate(940,164)">
+  <rect x="-1" y="-1" width="392" height="1082" fill="none" rx="24" stroke="#CBD5E1" stroke-width="1.5" />
+  <g id="Screen_01B_Chat_119_ActionCard_v2">
+  <rect x="0" y="0" width="390" height="1080" fill="#F2F4F6" />
+  <g id="StatusBar">
+  <rect x="0" y="0" width="390" height="44" fill="#FFFFFF" />
+  <text x="24" y="28" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="15" font-weight="700" fill="#191F28">9:41</text>
+  <rect x="314" y="21" width="3" height="7" fill="#191F28" rx="1" />
+  <rect x="319" y="19" width="3" height="9" fill="#191F28" rx="1" />
+  <rect x="324" y="17" width="3" height="11" fill="#191F28" rx="1" />
+  <rect x="329" y="15" width="3" height="13" fill="#191F28" rx="1" />
+  <rect x="342" y="16" width="24" height="12" fill="none" rx="3" stroke="#191F28" stroke-width="1.5" />
+  <rect x="344" y="18" width="18" height="8" fill="#191F28" rx="1.5" />
+  <rect x="367" y="19" width="2" height="6" fill="#191F28" rx="1" />
+  </g>
+  <g id="HeaderBar">
+  <rect x="0" y="44" width="390" height="62" fill="#FFFFFF" />
+  <text x="20" y="84" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="25" font-weight="700" fill="#191F28" letter-spacing="-0.6">응급 처치</text>
+  <rect x="294" y="56" width="80" height="38" fill="#F04452" rx="19" />
+  <text x="334" y="81" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="17.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">119</text>
+  <circle cx="266" cy="75" r="18" fill="#F2F4F6" />
+  <text x="266" y="81" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="18" font-weight="700" fill="#4E5968" text-anchor="middle">↻</text>
+  <circle cx="218" cy="75" r="18" fill="#F2F4F6" />
+  <text x="218" y="81" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="17" font-weight="700" fill="#4E5968" text-anchor="middle">♪</text>
+  </g>
+  <g id="UserBubble">
+  <rect x="94" y="122" width="280" height="56" fill="#3182F6" rx="20" />
+  <text x="114" y="157" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="19" font-weight="500" fill="#FFFFFF">벌에 쏘이고 눈이 부었어요</text>
+  </g>
+  <g id="AIResponseSheet">
+  <rect x="16" y="194" width="358" height="668" fill="#FFFFFF" rx="24" />
+  <rect x="34" y="212" width="106" height="36" fill="#FFEEF0" rx="18" />
+  <text x="87" y="236" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="16.5" font-weight="700" fill="#F04452" text-anchor="middle">119 신고</text>
+  <rect x="256" y="212" width="100" height="36" fill="#F2F4F6" rx="18" />
+  <text x="306" y="236" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="15.5" font-weight="700" fill="#4E5968" text-anchor="middle">♪ 음성 듣기</text>
+  <text x="34" y="276" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="15.5" font-weight="600" fill="#4E5968">📷  사진 확인 · 양쪽 눈꺼풀 부종, 눈 주변 발적</text>
+  <g id="Call119ActionBlock">
+  <rect x="34" y="294" width="322" height="124" fill="#FFEEF0" rx="20" />
+  <text x="52" y="332" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="21" font-weight="700" fill="#F04452" letter-spacing="-0.4">지금 119에 신고하세요</text>
+  <rect x="52" y="348" width="286" height="56" fill="#F04452" rx="16" />
+  <text x="195" y="383" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="19" font-weight="700" fill="#FFFFFF" text-anchor="middle">지금 바로 119 전화 연결</text>
+  </g>
+  <rect x="34" y="434" width="322" height="46" fill="#F2F4F6" rx="14" />
+  <rect x="38" y="438" width="156" height="38" fill="#FFFFFF" rx="11" />
+  <text x="116" y="463" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="16" font-weight="700" fill="#191F28" text-anchor="middle">단계별</text>
+  <text x="274" y="463" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="16" font-weight="500" fill="#8B95A1" text-anchor="middle">전체 (4)</text>
+  <g id="ActionStepFocusedCard">
+  <rect x="34" y="494" width="322" height="224" fill="#F2F4F6" rx="22" />
+  <rect x="54" y="514" width="94" height="34" fill="#F04452" rx="17" />
+  <text x="101" y="537" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="16" font-weight="700" fill="#FFFFFF" text-anchor="middle">1단계 / 4</text>
+  <text x="322" y="537" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="16" font-weight="700" fill="#4E5968" text-anchor="middle">♪ 듣기</text>
+  <text x="54" y="586" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="25" font-weight="700" fill="#191F28" letter-spacing="-0.5">입술·혀·목 부종,</text>
+  <text x="54" y="620" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="25" font-weight="700" fill="#191F28" letter-spacing="-0.5">숨가쁨을 확인하세요.</text>
+  <rect x="54" y="636" width="66" height="5" fill="#F04452" rx="2.5" />
+  <rect x="126" y="636" width="66" height="5" fill="#E5E8EB" rx="2.5" />
+  <rect x="198" y="636" width="66" height="5" fill="#E5E8EB" rx="2.5" />
+  <rect x="270" y="636" width="66" height="5" fill="#E5E8EB" rx="2.5" />
+  <rect x="54" y="654" width="282" height="52" fill="#F04452" rx="16" />
+  <text x="195" y="687" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="19" font-weight="700" fill="#FFFFFF" text-anchor="middle">다음 단계 →</text>
+  </g>
+  <g id="ProhibitionBlock">
+  <rect x="34" y="734" width="322" height="114" fill="#FFF4E6" rx="20" />
+  <text x="54" y="770" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="21" font-weight="700" fill="#D9480F" letter-spacing="-0.4">⊘  절대 금지</text>
+  <text x="54" y="804" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="21.5" font-weight="700" fill="#191F28" letter-spacing="-0.4">• 타인의 약을 먹이지 마세요.</text>
+  <text x="54" y="834" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="21.5" font-weight="700" fill="#191F28" letter-spacing="-0.4">• 임의로 투여량을 정하지 마세요.</text>
+  </g>
+  </g>
+  <g id="FollowupPills">
+  <rect x="16" y="876" width="102" height="42" fill="#FFEEF0" rx="21" />
+  <text x="67" y="903" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="16.5" font-weight="700" fill="#F04452" text-anchor="middle">의식 없음</text>
+  <rect x="126" y="876" width="98" height="42" fill="#FFFFFF" rx="21" />
+  <text x="175" y="903" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="16.5" font-weight="700" fill="#191F28" text-anchor="middle">주의사항</text>
+  <rect x="232" y="876" width="102" height="42" fill="#E8F3FF" rx="21" />
+  <text x="283" y="903" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="16.5" font-weight="700" fill="#3182F6" text-anchor="middle">응급실 →</text>
+  </g>
+  <g id="MultimodalInputBar">
+  <rect x="0" y="940" width="390" height="72" fill="#FFFFFF" />
+  <line x1="0" y1="940" x2="390" y2="940" stroke="#E5E8EB" stroke-width="1" />
+  <rect x="14" y="952" width="306" height="48" fill="#F2F4F6" rx="24" />
+  <rect x="28" y="967" width="22" height="16" fill="none" rx="4" stroke="#4E5968" stroke-width="2" />
+  <circle cx="39" cy="975" r="4" fill="none" stroke="#4E5968" stroke-width="2" />
+  <text x="64" y="982" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="16.5" font-weight="500" fill="#8B95A1">후속 증상 입력·말하기</text>
+  <rect x="292" y="965" width="10" height="15" fill="#4E5968" rx="5" />
+  <path d="M 288 976 A 9 9 0 0 0 306 976" fill="none" stroke="#4E5968" stroke-width="2" />
+  <circle cx="352" cy="976" r="24" fill="#3182F6" />
+  <text x="352" y="983" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="22" font-weight="700" fill="#FFFFFF" text-anchor="middle">↑</text>
+  </g>
+  <g id="BottomNav">
+  <rect x="0" y="1012" width="390" height="68" fill="#FFFFFF" />
+  <line x1="0" y1="1012" x2="390" y2="1012" stroke="#E5E8EB" stroke-width="1" />
+  <rect x="54" y="1024" width="22" height="17" fill="#191F28" rx="5" />
+  <polygon points="61,1041 67,1041 61,1046" fill="#191F28" />
+  <text x="65" y="1066" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="14" font-weight="700" fill="#191F28" text-anchor="middle">응급 처치</text>
+  <polygon points="195,1023 183,1034 207,1034" fill="#8B95A1" />
+  <rect x="186" y="1033" width="18" height="12" fill="#8B95A1" rx="2" />
+  <text x="195" y="1066" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="14" font-weight="500" fill="#8B95A1" text-anchor="middle">119 홈</text>
+  <circle cx="325" cy="1032" r="9" fill="#8B95A1" />
+  <circle cx="325" cy="1032" r="3.5" fill="#FFFFFF" />
+  <text x="325" y="1066" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="14" font-weight="500" fill="#8B95A1" text-anchor="middle">응급실·AED</text>
+  </g>
+  </g>
+  </g>
+  <text x="1380" y="146" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="20" font-weight="700" fill="#191F28">01-C. 화상 사진 1줄 확인 (v2)</text>
+  <g id="BoardFrame_4" transform="translate(1380,164)">
+  <rect x="-1" y="-1" width="392" height="982" fill="none" rx="24" stroke="#CBD5E1" stroke-width="1.5" />
+  <g id="Screen_01C_Chat_BurnPhoto_v2">
+  <rect x="0" y="0" width="390" height="980" fill="#F2F4F6" />
+  <g id="StatusBar">
+  <rect x="0" y="0" width="390" height="44" fill="#FFFFFF" />
+  <text x="24" y="28" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="15" font-weight="700" fill="#191F28">9:41</text>
+  <rect x="314" y="21" width="3" height="7" fill="#191F28" rx="1" />
+  <rect x="319" y="19" width="3" height="9" fill="#191F28" rx="1" />
+  <rect x="324" y="17" width="3" height="11" fill="#191F28" rx="1" />
+  <rect x="329" y="15" width="3" height="13" fill="#191F28" rx="1" />
+  <rect x="342" y="16" width="24" height="12" fill="none" rx="3" stroke="#191F28" stroke-width="1.5" />
+  <rect x="344" y="18" width="18" height="8" fill="#191F28" rx="1.5" />
+  <rect x="367" y="19" width="2" height="6" fill="#191F28" rx="1" />
+  </g>
+  <g id="HeaderBar">
+  <rect x="0" y="44" width="390" height="62" fill="#FFFFFF" />
+  <text x="20" y="84" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="25" font-weight="700" fill="#191F28" letter-spacing="-0.6">응급 처치</text>
+  <rect x="294" y="56" width="80" height="38" fill="#F04452" rx="19" />
+  <text x="334" y="81" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="17.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">119</text>
+  <circle cx="266" cy="75" r="18" fill="#F2F4F6" />
+  <text x="266" y="81" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="18" font-weight="700" fill="#4E5968" text-anchor="middle">↻</text>
+  <circle cx="218" cy="75" r="18" fill="#F2F4F6" />
+  <text x="218" y="81" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="17" font-weight="700" fill="#4E5968" text-anchor="middle">♪</text>
+  </g>
+  <g id="UserPhotoBubble">
+  <rect x="152" y="122" width="222" height="124" fill="#3182F6" rx="20" />
+  <rect x="166" y="134" width="194" height="72" fill="#E89B8B" rx="12" />
+  <text x="263" y="176" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="15" font-weight="700" fill="#FFFFFF" text-anchor="middle">[손등 화상 사진]</text>
+  <text x="168" y="232" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="17.5" font-weight="500" fill="#FFFFFF">화상 응급처치 알려주세요</text>
+  </g>
+  <g id="AIBurnSheet">
+  <rect x="16" y="260" width="358" height="560" fill="#FFFFFF" rx="24" />
+  <rect x="34" y="278" width="110" height="36" fill="#FFF4E6" rx="18" />
+  <text x="89" y="302" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="16.5" font-weight="700" fill="#E67E00" text-anchor="middle">신속 처치</text>
+  <rect x="256" y="278" width="100" height="36" fill="#F2F4F6" rx="18" />
+  <text x="306" y="302" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="15.5" font-weight="700" fill="#4E5968" text-anchor="middle">♪ 음성 듣기</text>
+  <text x="34" y="342" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="16" font-weight="600" fill="#4E5968">📷  사진 확인 · 피부 발적, 수포(물집) 형성</text>
+  <rect x="34" y="362" width="322" height="46" fill="#F2F4F6" rx="14" />
+  <rect x="38" y="366" width="156" height="38" fill="#FFFFFF" rx="11" />
+  <text x="116" y="391" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="16" font-weight="700" fill="#191F28" text-anchor="middle">단계별</text>
+  <text x="274" y="391" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="16" font-weight="500" fill="#8B95A1" text-anchor="middle">전체 (4)</text>
+  <g id="BurnStepCard">
+  <rect x="34" y="422" width="322" height="226" fill="#F2F4F6" rx="22" />
+  <rect x="54" y="442" width="94" height="34" fill="#3182F6" rx="17" />
+  <text x="101" y="465" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="16" font-weight="700" fill="#FFFFFF" text-anchor="middle">2단계 / 4</text>
+  <text x="322" y="465" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="16" font-weight="700" fill="#4E5968" text-anchor="middle">♪ 듣기</text>
+  <text x="54" y="514" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="25" font-weight="700" fill="#191F28" letter-spacing="-0.5">흐르는 찬물로 20분</text>
+  <text x="54" y="548" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="25" font-weight="700" fill="#191F28" letter-spacing="-0.5">이상 식히세요.</text>
+  <rect x="54" y="564" width="66" height="5" fill="#3182F6" rx="2.5" />
+  <rect x="126" y="564" width="66" height="5" fill="#3182F6" rx="2.5" />
+  <rect x="198" y="564" width="66" height="5" fill="#E5E8EB" rx="2.5" />
+  <rect x="270" y="564" width="66" height="5" fill="#E5E8EB" rx="2.5" />
+  <rect x="54" y="582" width="98" height="52" fill="#FFFFFF" rx="16" />
+  <text x="103" y="615" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="19" font-weight="700" fill="#191F28" text-anchor="middle">이전</text>
+  <rect x="162" y="582" width="174" height="52" fill="#3182F6" rx="16" />
+  <text x="249" y="615" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="19" font-weight="700" fill="#FFFFFF" text-anchor="middle">다음 단계 →</text>
+  </g>
+  <g id="BurnProhibitionBlock">
+  <rect x="34" y="664" width="322" height="140" fill="#FFF4E6" rx="20" />
+  <text x="54" y="700" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="21" font-weight="700" fill="#D9480F" letter-spacing="-0.4">⊘  절대 금지</text>
+  <text x="54" y="734" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="22" font-weight="700" fill="#191F28" letter-spacing="-0.4">• 물집을 터뜨리지 마세요.</text>
+  <text x="54" y="764" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="22" font-weight="700" fill="#191F28" letter-spacing="-0.4">• 붙은 옷을 억지로 떼지 마세요.</text>
+  <text x="54" y="794" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="21" font-weight="700" fill="#191F28" letter-spacing="-0.4">• 얼음·치약·된장을 바르지 마세요.</text>
+  </g>
+  </g>
+  <g id="MultimodalInputBar">
+  <rect x="0" y="840" width="390" height="72" fill="#FFFFFF" />
+  <line x1="0" y1="840" x2="390" y2="840" stroke="#E5E8EB" stroke-width="1" />
+  <rect x="14" y="852" width="306" height="48" fill="#F2F4F6" rx="24" />
+  <rect x="28" y="867" width="22" height="16" fill="none" rx="4" stroke="#4E5968" stroke-width="2" />
+  <circle cx="39" cy="875" r="4" fill="none" stroke="#4E5968" stroke-width="2" />
+  <text x="64" y="882" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="16.5" font-weight="500" fill="#8B95A1">후속 증상 입력·말하기</text>
+  <rect x="292" y="865" width="10" height="15" fill="#4E5968" rx="5" />
+  <path d="M 288 876 A 9 9 0 0 0 306 876" fill="none" stroke="#4E5968" stroke-width="2" />
+  <circle cx="352" cy="876" r="24" fill="#3182F6" />
+  <text x="352" y="883" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="22" font-weight="700" fill="#FFFFFF" text-anchor="middle">↑</text>
+  </g>
+  <g id="BottomNav">
+  <rect x="0" y="912" width="390" height="68" fill="#FFFFFF" />
+  <line x1="0" y1="912" x2="390" y2="912" stroke="#E5E8EB" stroke-width="1" />
+  <rect x="54" y="924" width="22" height="17" fill="#191F28" rx="5" />
+  <polygon points="61,941 67,941 61,946" fill="#191F28" />
+  <text x="65" y="966" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="14" font-weight="700" fill="#191F28" text-anchor="middle">응급 처치</text>
+  <polygon points="195,923 183,934 207,934" fill="#8B95A1" />
+  <rect x="186" y="933" width="18" height="12" fill="#8B95A1" rx="2" />
+  <text x="195" y="966" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="14" font-weight="500" fill="#8B95A1" text-anchor="middle">119 홈</text>
+  <circle cx="325" cy="932" r="9" fill="#8B95A1" />
+  <circle cx="325" cy="932" r="3.5" fill="#FFFFFF" />
+  <text x="325" y="966" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="14" font-weight="500" fill="#8B95A1" text-anchor="middle">응급실·AED</text>
+  </g>
+  </g>
+  </g>
+  <text x="1820" y="146" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="20" font-weight="700" fill="#191F28">02. 119 홈 (v2)</text>
+  <g id="BoardFrame_5" transform="translate(1820,164)">
+  <rect x="-1" y="-1" width="392" height="846" fill="none" rx="24" stroke="#CBD5E1" stroke-width="1.5" />
+  <g id="Screen_02_Home_119_v2">
+  <rect x="0" y="0" width="390" height="844" fill="#F2F4F6" />
+  <g id="StatusBar">
+  <rect x="0" y="0" width="390" height="44" fill="#FFFFFF" />
+  <text x="24" y="28" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="15" font-weight="700" fill="#191F28">9:41</text>
+  <rect x="314" y="21" width="3" height="7" fill="#191F28" rx="1" />
+  <rect x="319" y="19" width="3" height="9" fill="#191F28" rx="1" />
+  <rect x="324" y="17" width="3" height="11" fill="#191F28" rx="1" />
+  <rect x="329" y="15" width="3" height="13" fill="#191F28" rx="1" />
+  <rect x="342" y="16" width="24" height="12" fill="none" rx="3" stroke="#191F28" stroke-width="1.5" />
+  <rect x="344" y="18" width="18" height="8" fill="#191F28" rx="1.5" />
+  <rect x="367" y="19" width="2" height="6" fill="#191F28" rx="1" />
+  </g>
+  <g id="HeaderBar">
+  <rect x="0" y="44" width="390" height="62" fill="#FFFFFF" />
+  <text x="20" y="84" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="25" font-weight="700" fill="#191F28" letter-spacing="-0.6">119 홈</text>
+  <rect x="294" y="56" width="80" height="38" fill="#F04452" rx="19" />
+  <text x="334" y="81" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="17.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">119</text>
+  <circle cx="266" cy="75" r="19" fill="#F2F4F6" />
+  <text x="266" y="81" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="18" font-weight="700" fill="#4E5968" text-anchor="middle">≡</text>
+  </g>
+  <g id="EmergencyHeroCard">
+  <rect x="20" y="124" width="350" height="152" fill="#F04452" rx="24" />
+  <text x="42" y="174" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="24.5" font-weight="700" fill="#FFFFFF" letter-spacing="-0.6">생명이 위급한 상황인가요?</text>
+  <rect x="42" y="200" width="182" height="56" fill="#FFFFFF" rx="16" />
+  <text x="133" y="235" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="20" font-weight="700" fill="#F04452" text-anchor="middle">119 전화</text>
+  <rect x="234" y="200" width="114" height="56" fill="#FFFFFF" rx="16" fill-opacity="0.22" />
+  <text x="291" y="235" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="18" font-weight="700" fill="#FFFFFF" text-anchor="middle">증상 입력</text>
+  </g>
+  <text x="20" y="332" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="21" font-weight="700" fill="#191F28" letter-spacing="-0.4">응급처치 가이드</text>
+  <text x="370" y="331" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="17.5" font-weight="700" fill="#3182F6" text-anchor="end">전체 ›</text>
+  <g id="ProtocolCard_1">
+  <rect x="20" y="354" width="169" height="122" fill="#FFEEF0" rx="22" />
+  <circle cx="48" cy="386" r="12" fill="#F04452" fill-opacity="0.14" />
+  <circle cx="48" cy="386" r="5" fill="#F04452" />
+  <text x="170" y="391" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="15" font-weight="700" fill="#F04452" text-anchor="end">119</text>
+  <text x="38" y="452" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="19.5" font-weight="700" fill="#191F28" letter-spacing="-0.4">심폐소생술</text>
+  </g>
+  <g id="ProtocolCard_2">
+  <rect x="201" y="354" width="169" height="122" fill="#FFFFFF" rx="22" />
+  <circle cx="229" cy="386" r="12" fill="#F04452" fill-opacity="0.14" />
+  <circle cx="229" cy="386" r="5" fill="#F04452" />
+  <text x="351" y="391" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="15" font-weight="700" fill="#F04452" text-anchor="end">119</text>
+  <text x="219" y="452" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="19.5" font-weight="700" fill="#191F28" letter-spacing="-0.4">기도폐쇄</text>
+  </g>
+  <g id="ProtocolCard_3">
+  <rect x="20" y="488" width="169" height="122" fill="#FFFFFF" rx="22" />
+  <circle cx="48" cy="520" r="12" fill="#F04452" fill-opacity="0.14" />
+  <circle cx="48" cy="520" r="5" fill="#F04452" />
+  <text x="170" y="525" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="15" font-weight="700" fill="#F04452" text-anchor="end">119</text>
+  <text x="38" y="586" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="19.5" font-weight="700" fill="#191F28" letter-spacing="-0.4">심한 출혈</text>
+  </g>
+  <g id="ProtocolCard_4">
+  <rect x="201" y="488" width="169" height="122" fill="#FFFFFF" rx="22" />
+  <circle cx="229" cy="520" r="12" fill="#E67E00" fill-opacity="0.14" />
+  <circle cx="229" cy="520" r="5" fill="#E67E00" />
+  <text x="351" y="525" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="15" font-weight="700" fill="#E67E00" text-anchor="end">응급</text>
+  <text x="219" y="586" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="19.5" font-weight="700" fill="#191F28" letter-spacing="-0.4">화상</text>
+  </g>
+  <g id="ProtocolCard_5">
+  <rect x="20" y="622" width="169" height="122" fill="#FFFFFF" rx="22" />
+  <circle cx="48" cy="654" r="12" fill="#F04452" fill-opacity="0.14" />
+  <circle cx="48" cy="654" r="5" fill="#F04452" />
+  <text x="170" y="659" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="15" font-weight="700" fill="#F04452" text-anchor="end">119</text>
+  <text x="38" y="720" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="19.5" font-weight="700" fill="#191F28" letter-spacing="-0.4">뇌졸중</text>
+  </g>
+  <g id="ProtocolCard_6">
+  <rect x="201" y="622" width="169" height="122" fill="#FFFFFF" rx="22" />
+  <circle cx="229" cy="654" r="12" fill="#F04452" fill-opacity="0.14" />
+  <circle cx="229" cy="654" r="5" fill="#F04452" />
+  <text x="351" y="659" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="15" font-weight="700" fill="#F04452" text-anchor="end">119</text>
+  <text x="219" y="720" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="19.5" font-weight="700" fill="#191F28" letter-spacing="-0.4">아나필락시스</text>
+  </g>
+  <g id="BottomNav">
+  <rect x="0" y="776" width="390" height="68" fill="#FFFFFF" />
+  <line x1="0" y1="776" x2="390" y2="776" stroke="#E5E8EB" stroke-width="1" />
+  <rect x="54" y="788" width="22" height="17" fill="#8B95A1" rx="5" />
+  <polygon points="61,805 67,805 61,810" fill="#8B95A1" />
+  <text x="65" y="830" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="14" font-weight="500" fill="#8B95A1" text-anchor="middle">응급 처치</text>
+  <polygon points="195,787 183,798 207,798" fill="#191F28" />
+  <rect x="186" y="797" width="18" height="12" fill="#191F28" rx="2" />
+  <text x="195" y="830" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="14" font-weight="700" fill="#191F28" text-anchor="middle">119 홈</text>
+  <circle cx="325" cy="796" r="9" fill="#8B95A1" />
+  <circle cx="325" cy="796" r="3.5" fill="#FFFFFF" />
+  <text x="325" y="830" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="14" font-weight="500" fill="#8B95A1" text-anchor="middle">응급실·AED</text>
+  </g>
+  </g>
+  </g>
+  <text x="2260" y="146" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="20" font-weight="700" fill="#191F28">03. 응급실·AED 지도 (v2)</text>
+  <g id="BoardFrame_6" transform="translate(2260,164)">
+  <rect x="-1" y="-1" width="392" height="882" fill="none" rx="24" stroke="#CBD5E1" stroke-width="1.5" />
+  <g id="Screen_03_Facilities_Map_v2">
+  <rect x="0" y="0" width="390" height="880" fill="#F2F4F6" />
+  <g id="StatusBar">
+  <rect x="0" y="0" width="390" height="44" fill="#FFFFFF" />
+  <text x="24" y="28" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="15" font-weight="700" fill="#191F28">9:41</text>
+  <rect x="314" y="21" width="3" height="7" fill="#191F28" rx="1" />
+  <rect x="319" y="19" width="3" height="9" fill="#191F28" rx="1" />
+  <rect x="324" y="17" width="3" height="11" fill="#191F28" rx="1" />
+  <rect x="329" y="15" width="3" height="13" fill="#191F28" rx="1" />
+  <rect x="342" y="16" width="24" height="12" fill="none" rx="3" stroke="#191F28" stroke-width="1.5" />
+  <rect x="344" y="18" width="18" height="8" fill="#191F28" rx="1.5" />
+  <rect x="367" y="19" width="2" height="6" fill="#191F28" rx="1" />
+  </g>
+  <g id="HeaderBar">
+  <rect x="0" y="44" width="390" height="62" fill="#FFFFFF" />
+  <text x="20" y="84" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="25" font-weight="700" fill="#191F28" letter-spacing="-0.6">응급실 · AED</text>
+  <rect x="294" y="56" width="80" height="38" fill="#F04452" rx="19" />
+  <text x="334" y="81" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="17.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">119</text>
+  </g>
+  <rect x="16" y="120" width="246" height="52" fill="#FFFFFF" rx="16" />
+  <text x="30" y="152" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="17.5" font-weight="700" fill="#191F28">강남역 (GPS 기준)</text>
+  <text x="244" y="152" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="18" font-weight="700" fill="#8B95A1" text-anchor="middle">⌄</text>
+  <rect x="270" y="120" width="104" height="52" fill="#E8F3FF" rx="16" />
+  <text x="322" y="152" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="16.5" font-weight="700" fill="#3182F6" text-anchor="middle">◎ 현위치</text>
+  <rect x="16" y="184" width="358" height="48" fill="#E5E8EB" rx="14" />
+  <rect x="20" y="188" width="175" height="40" fill="#FFFFFF" rx="11" />
+  <text x="107" y="214" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="17" font-weight="700" fill="#F04452" text-anchor="middle">응급실 (6)</text>
+  <text x="282" y="214" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="17" font-weight="500" fill="#4E5968" text-anchor="middle">AED (8)</text>
+  <g id="InteractiveMap">
+  <rect x="16" y="244" width="358" height="224" fill="#E6EEF3" rx="20" />
+  <line x1="16" y1="312" x2="374" y2="334" stroke="#FFFFFF" stroke-width="8" />
+  <line x1="16" y1="406" x2="374" y2="388" stroke="#FFFFFF" stroke-width="6" />
+  <line x1="158" y1="244" x2="176" y2="468" stroke="#FFFFFF" stroke-width="9" />
+  <line x1="288" y1="244" x2="274" y2="468" stroke="#FFFFFF" stroke-width="5" />
+  <circle cx="166" cy="356" r="16" fill="#3182F6" fill-opacity="0.22" />
+  <circle cx="166" cy="356" r="7" fill="#3182F6" stroke="#FFFFFF" stroke-width="2.5" />
+  <circle cx="266" cy="314" r="16" fill="#F04452" stroke="#FFFFFF" stroke-width="2.5" />
+  <text x="266" y="320" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="14" font-weight="700" fill="#FFFFFF" text-anchor="middle">H</text>
+  <circle cx="102" cy="412" r="14" fill="#F04452" stroke="#FFFFFF" stroke-width="2" />
+  <text x="102" y="417" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="12" font-weight="700" fill="#FFFFFF" text-anchor="middle">H</text>
+  <circle cx="196" cy="338" r="13" fill="#00A884" stroke="#FFFFFF" stroke-width="2" />
+  <text x="196" y="343" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="12" font-weight="700" fill="#FFFFFF" text-anchor="middle">⚡</text>
+  <circle cx="142" cy="304" r="13" fill="#00A884" stroke="#FFFFFF" stroke-width="2" />
+  <text x="142" y="309" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="12" font-weight="700" fill="#FFFFFF" text-anchor="middle">⚡</text>
+  <rect x="26" y="254" width="194" height="28" fill="#FFFFFF" rx="14" fill-opacity="0.95" />
+  <text x="38" y="273" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="11.5" font-weight="700" fill="#191F28">● 현위치  H 응급실  ⚡ AED</text>
+  <circle cx="348" cy="396" r="16" fill="#FFFFFF" fill-opacity="0.95" />
+  <text x="348" y="402" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="18" font-weight="700" fill="#191F28" text-anchor="middle">+</text>
+  <circle cx="348" cy="434" r="16" fill="#FFFFFF" fill-opacity="0.95" />
+  <text x="348" y="440" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="18" font-weight="700" fill="#191F28" text-anchor="middle">−</text>
+  </g>
+  <text x="16" y="508" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="21" font-weight="700" fill="#191F28" letter-spacing="-0.4">가까운 응급실</text>
+  <rect x="294" y="484" width="80" height="30" fill="#E6F7F2" rx="15" />
+  <text x="334" y="504" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="14.5" font-weight="700" fill="#00A884" text-anchor="middle">● 실시간</text>
+  <g id="HospitalCard_1">
+  <rect x="16" y="524" width="358" height="138" fill="#FFFFFF" rx="20" />
+  <text x="34" y="558" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="19.5" font-weight="700" fill="#191F28" letter-spacing="-0.4">강남세브란스병원</text>
+  <text x="192" y="557" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="17" font-weight="700" fill="#F04452">1.75km</text>
+  <circle cx="344" cy="556" r="20" fill="#E8F3FF" />
+  <text x="344" y="562" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="18" font-weight="700" fill="#3182F6" text-anchor="middle">☎</text>
+  <text x="34" y="586" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="15.5" font-weight="500" fill="#4E5968">서울특별시 강남구 언주로 211</text>
+  <rect x="34" y="606" width="98" height="34" fill="#E6F7F2" rx="17" />
+  <text x="83" y="628" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="15" font-weight="700" fill="#00A884" text-anchor="middle">가용병상 4</text>
+  <rect x="140" y="606" width="74" height="34" fill="#E8F3FF" rx="17" />
+  <text x="177" y="628" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="15" font-weight="700" fill="#3182F6" text-anchor="middle">CT 가능</text>
+  <rect x="222" y="606" width="84" height="34" fill="#F2F4F6" rx="12" />
+  <text x="264" y="628" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="15.5" font-weight="700" fill="#191F28" text-anchor="middle">카카오맵</text>
+  </g>
+  <g id="HospitalCard_2">
+  <rect x="16" y="674" width="358" height="126" fill="#FFFFFF" rx="20" />
+  <text x="34" y="708" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="19.5" font-weight="700" fill="#191F28" letter-spacing="-0.4">서울성모병원</text>
+  <text x="156" y="707" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="17" font-weight="700" fill="#F04452">2.10km</text>
+  <circle cx="344" cy="706" r="20" fill="#E8F3FF" />
+  <text x="344" y="712" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="18" font-weight="700" fill="#3182F6" text-anchor="middle">☎</text>
+  <text x="34" y="736" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="15.5" font-weight="500" fill="#4E5968">서울특별시 서초구 반포대로 222</text>
+  <rect x="34" y="754" width="98" height="34" fill="#E6F7F2" rx="17" />
+  <text x="83" y="776" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="15" font-weight="700" fill="#00A884" text-anchor="middle">가용병상 7</text>
+  <rect x="140" y="754" width="80" height="34" fill="#E8F3FF" rx="17" />
+  <text x="180" y="776" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="15" font-weight="700" fill="#3182F6" text-anchor="middle">MRI 가능</text>
+  </g>
+  <g id="BottomNav">
+  <rect x="0" y="812" width="390" height="68" fill="#FFFFFF" />
+  <line x1="0" y1="812" x2="390" y2="812" stroke="#E5E8EB" stroke-width="1" />
+  <rect x="54" y="824" width="22" height="17" fill="#8B95A1" rx="5" />
+  <polygon points="61,841 67,841 61,846" fill="#8B95A1" />
+  <text x="65" y="866" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="14" font-weight="500" fill="#8B95A1" text-anchor="middle">응급 처치</text>
+  <polygon points="195,823 183,834 207,834" fill="#8B95A1" />
+  <rect x="186" y="833" width="18" height="12" fill="#8B95A1" rx="2" />
+  <text x="195" y="866" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="14" font-weight="500" fill="#8B95A1" text-anchor="middle">119 홈</text>
+  <circle cx="325" cy="832" r="9" fill="#191F28" />
+  <circle cx="325" cy="832" r="3.5" fill="#FFFFFF" />
+  <text x="325" y="866" font-family="Noto Sans KR, Pretendard, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="14" font-weight="700" fill="#191F28" text-anchor="middle">응급실·AED</text>
+  </g>
+  </g>
+  </g>
+</svg>

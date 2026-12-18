@@ -584,3 +584,48 @@
   - `pytest tests -q`: **120 / 120 PASS (100%)** (`estimated_cost` API 검증 포함).
   - `cd admin_app && flutter analyze && flutter test`: **0 issues · PASS** (`₩7.0` KPI 및 비용 분석 카드 위젯 테스트 통과).
   - Flutter Web(`http://127.0.0.1:8081`) 및 Android Release APK(`응급처치 관리자`) 무선 설치(`am start`) 완료.
+
+---
+
+### ADR-34. 사용자 앱 전면 UI/UX 리디자인 — Design A(한국형 클린 네이티브) + Function C(적십자 패닉 액션 카드)
+- **배경 및 디자이너 피드백:**
+  - 외부 디자이너 리뷰에서 기존 환자용 Flutter 앱(`mobile/`)에 대해 3가지 핵심 개선 피드백이 도출됨:
+    1. 전반적으로 글씨가 너무 작음
+    2. 응급상황에서 쓰기에는 화면에 글씨가 너무 많음
+    3. 테두리 박스 중첩과 개발자 지표 노출 등으로 인해 *"너무 AI가 만들어준 것 같다"*는 인상
+  - 피드백 3번(AI 생성 인상 탈피)을 최우선으로 해결하면서 1·2번(큰 글씨·인지 부하 축소)을 동시에 개선하기 위해 **디자인 A(토스·닥터나우 한국형 클린 네이티브)**와 **기능 C(적십자 First Aid 패닉 모드 단계별 액션 카드)** 조합을 채택함.
+- **설계 결정 (`mobile/lib/theme/first_aid_tokens.dart`, `mobile/lib/widgets/common_widgets.dart`, `mobile/lib/widgets/action_step_card.dart`, `mobile/lib/screens/*`, `mobile/lib/main.dart`):**
+  1. **Design A — 한국형 클린 네이티브 디자인 시스템:**
+     - 90% 뉴트럴 캔버스(`#F2F4F6` 쿨그레이 배경 + `#FFFFFF` 테두리 없는 라운드 시트 + `#191F28` 딥 차콜 본문)와 2가지 절제된 포인트 컬러(`#3182F6` 브랜드 블루, `#F04452` 119 시그널 레드)로 통일.
+     - 박스 안의 박스(1px 회색 테두리 중첩) 제거 및 사용자 화면의 개발자·데모 용어(`질병관리청 25종 공식 근거`, `21ms 선표시`, `4.0s`, `서버 미저장`, `공식 디렉터리 폴백` 등) 전면 정리.
+     - 통합 쿨그레이 캡슐 입력창(`MultimodalInputBar`), 플랫 순백 하단 내비게이션 바(`응급 처치 · 119 홈 · 응급실·AED`), 전반적인 한글 타이포 크기 상향(헤드라인 `24px`, 액션 단계 `17.5px Bold`, 본문 `14.5~15px`).
+  2. **Function C — 적십자식 패닉 모드 단계별 액션 카드 (`ActionStepGuideCard`):**
+     - `ParsedFirstAidGuide.parse()`로 LLM 응답 및 정형 프로토콜을 `핵심 요약` / `단계별 번호 지침` / `절대 하지 마세요`로 자동 구조화.
+     - 기본 모드에서 **한 번에 1단계씩 큰 글씨(`17.5px Bold`)**와 진행 바, 대형 엄지 터치 `이전` / `다음 단계 →` 버튼, 현재 단계만 읽어주는 `이 단계 듣기` TTS 버튼을 제공하고, 상단 토글로 `전체 보기 (N단계)` 전환 지원.
+     - `응급 처치` 챗봇 응답뿐 아니라 `119 홈`의 상황별 응급처치 바텀시트에도 동일하게 `ActionStepGuideCard`를 적용해 앱 전반의 행동 유도 일관성 확보.
+- **검증 결과:**
+  - `cd mobile && flutter analyze --no-pub`: **0 issues**.
+  - `cd mobile && flutter test --no-pub`: **5 / 5 PASS** (스플래시, 3탭·지도 마커 클릭, 음성 PTT/TTS, 사진 Visual Triage, `ActionStepGuideCard` 1단계→2단계 전환 및 전체 보기 토글 검증).
+  - Flutter Web(`http://127.0.0.1:8080`) 및 Android Release APK(`mobile/build/app/outputs/flutter-apk/app-release.apk`) 빌드 완료.
+
+---
+
+### ADR-35. 응급 가독성 극대화 — 전 화면 글자 크기 1.5배+ 확대 및 UI·AI 답변 텍스트 대폭 다이어트
+- **배경 및 2차 디자이너 실기기 피드백:**
+  - `ADR-34` 실기기 확인 후 디자인 방향성(Design A + Function C)은 긍정 평가를 받았으나, 실제 응급 패닉 상황을 가정한 추가 피드백 2건이 제시됨:
+    1. 글자 크기를 **최소 1.5배 이상** 키워야 긴박한 순간에 한눈에 읽힘
+    2. 화면 UI와 AI 답변 본문 모두 여전히 **글이 너무 많음**
+- **설계 결정 (백엔드 프롬프트 + Flutter 프론트엔드 동시 개편):**
+  1. **백엔드 AI 답변 초간결 지시 모드 (`src/rag/prompts.py`):**
+     - `SYSTEM_GROUNDED_QA_PROMPT` 및 `USER_GROUNDED_QA_TEMPLATE`을 강화해 서론·배경 설명·중복 문장을 금지하고, `즉시 확인` **1문장(40자 이내)**, `단계별 응급처치` **3~4단계 각 1문장(40자 이내 명령형)**, `주의·금기` **2~3개 각 30자 이내**로 압축(단, `5cm`, `분당 100~120회`, `찬물 20분` 등 핵심 수치는 필수 보존).
+  2. **전 화면 타이포그래피 1.5배+ 확대 (`mobile/lib/...`):**
+     - 단계별 액션 카드 핵심 지시문 `17.5px → 25px Bold`, **`절대 금지` 경고 블록 `17.5px → 제목 21px Bold / 항목 22px Bold`**, `Pre-Chat` 헤드라인 `24px → 30px Bold`, 증상 타일 `14.5px → 20px Bold`, 헤더 `20px → 25px Bold`, 배지 `12.5px → 16.5px Bold`, 사용자 말풍선 `15px → 19px`, 입력창 `14.5px → 18px`, 하단 내비게이션 `11.5px → 14px Bold`, 버튼 높이 `56~60px`로 상향.
+  3. **UI 불필요 텍스트·중복 요소 제거:**
+     - `Pre-Chat`: 보조 설명 문단 및 증상 타일 서브텍스트 제거, 연령·기저질환을 단일 접이식 행으로 통합.
+     - `Active Chat`: 119 레드 블록 내 중복 장문 문단 제거, 비-119 응답(화상 등) 포함 단계별 카드 상단의 잔여 요약문(`immediateNote`)을 기본 화면에서 제거(`전체` 탭 하단으로 이동), 사진 관찰 내부 박스를 박스 없는 1줄 텍스트(`사진 확인 · 핵심 소견`)로 대체, 후속 칩 2~4자 단축.
+     - `119 홈`: 히어로 장문 설명·중복 레드플래그 가로 칩·하단 중복 요약 카드 제거, 큰 제목 타일 탭 시 즉시 `25px` 단계별 시트 실행.
+     - `응급실·AED`: 하단 장문 AED 안내 배너 제거 및 병원명(`19.5px`)·거리(`17px`)·가용병상(`15px`) 확대.
+- **검증 결과:**
+  - `pytest tests -q`: **120 / 120 PASS (100%)**.
+  - `cd mobile && flutter analyze --no-pub`: **0 issues**, `flutter test --no-pub`: **5 / 5 PASS** (420px 폭 오버플로우 0건).
+  - FastAPI 서버 재기동 및 Android Release APK(`mobile/build/app/outputs/flutter-apk/app-release.apk`)·Flutter Web 재배포 완료.

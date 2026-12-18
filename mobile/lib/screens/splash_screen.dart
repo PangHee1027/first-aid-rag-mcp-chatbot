@@ -82,20 +82,20 @@ class _SplashScreenState extends State<SplashScreen>
                     children: [
                       // 앱 로고 아이콘
                       Container(
-                        width: 108,
-                        height: 108,
+                        width: 96,
+                        height: 96,
                         decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(28),
+                          borderRadius: BorderRadius.circular(26),
                           boxShadow: [
                             BoxShadow(
-                              color: FirstAidTokens.emergencyRed.withValues(alpha: 0.22),
+                              color: Colors.black.withValues(alpha: 0.08),
                               blurRadius: 24,
-                              offset: const Offset(0, 10),
+                              offset: const Offset(0, 8),
                             ),
                           ],
                         ),
                         child: ClipRRect(
-                          borderRadius: BorderRadius.circular(28),
+                          borderRadius: BorderRadius.circular(26),
                           child: Image.asset(
                             'assets/images/app_logo.png',
                             fit: BoxFit.cover,
@@ -104,7 +104,7 @@ class _SplashScreenState extends State<SplashScreen>
                               alignment: Alignment.center,
                               child: const Icon(
                                 Icons.medical_services_rounded,
-                                size: 54,
+                                size: 48,
                                 color: FirstAidTokens.textInverse,
                               ),
                             ),
@@ -113,43 +113,36 @@ class _SplashScreenState extends State<SplashScreen>
                       ),
                       const SizedBox(height: 24),
                       const Text(
-                        '응급처치 AI 어시스턴트',
+                        '응급처치 AI',
                         style: TextStyle(
-                          fontSize: 22,
+                          fontSize: 32,
                           fontWeight: FontWeight.w700,
                           color: FirstAidTokens.textPrimary,
-                          letterSpacing: -0.3,
+                          letterSpacing: -0.7,
                         ),
                       ),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 10),
                       const Text(
-                        '질병관리청 25종 공식 가이드라인 · 0.02초 119 대응',
+                        '한 단계씩 안내할게요',
                         textAlign: TextAlign.center,
                         style: TextStyle(
-                          fontSize: 12.5,
+                          fontSize: 19,
                           color: FirstAidTokens.textSecondary,
+                          letterSpacing: -0.2,
                         ),
                       ),
-                      const SizedBox(height: 30),
+                      const SizedBox(height: 32),
                       SizedBox(
-                        width: 148,
+                        width: 120,
                         child: ClipRRect(
                           borderRadius: BorderRadius.circular(999),
                           child: const LinearProgressIndicator(
-                            minHeight: 4,
-                            backgroundColor: FirstAidTokens.emergencyRedSoft,
+                            minHeight: 3.5,
+                            backgroundColor: FirstAidTokens.surfaceSubtle,
                             valueColor: AlwaysStoppedAnimation<Color>(
-                              FirstAidTokens.emergencyRed,
+                              FirstAidTokens.brandBlue,
                             ),
                           ),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      const Text(
-                        '공식 응급 프로토콜 · 실시간 위치 연결 중...',
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: FirstAidTokens.textMuted,
                         ),
                       ),
                     ],

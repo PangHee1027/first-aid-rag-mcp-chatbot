@@ -111,29 +111,41 @@ class _FirstAidMainShellState extends State<FirstAidMainShell> {
       ),
       bottomNavigationBar: Container(
         decoration: const BoxDecoration(
-          border: Border(top: BorderSide(color: FirstAidTokens.borderDefault)),
+          color: FirstAidTokens.surfaceCard,
+          border: Border(
+            top: BorderSide(color: FirstAidTokens.borderDefault, width: 0.7),
+          ),
         ),
-        child: NavigationBar(
-          height: 66,
-          selectedIndex: _selectedIndex,
-          onDestinationSelected: _selectTab,
-          destinations: const [
-            NavigationDestination(
-              icon: Icon(Icons.chat_bubble_outline_rounded),
-              selectedIcon: Icon(Icons.chat_bubble_rounded),
-              label: 'AI 상담',
+        child: SafeArea(
+          top: false,
+          child: SizedBox(
+            height: 68,
+            child: Row(
+              children: [
+                _CleanNavTab(
+                  icon: Icons.chat_bubble_outline_rounded,
+                  selectedIcon: Icons.chat_bubble_rounded,
+                  label: '응급 처치',
+                  selected: _selectedIndex == 0,
+                  onTap: () => _selectTab(0),
+                ),
+                _CleanNavTab(
+                  icon: Icons.home_outlined,
+                  selectedIcon: Icons.home_rounded,
+                  label: '119 홈',
+                  selected: _selectedIndex == 1,
+                  onTap: () => _selectTab(1),
+                ),
+                _CleanNavTab(
+                  icon: Icons.location_on_outlined,
+                  selectedIcon: Icons.location_on_rounded,
+                  label: '응급실·AED',
+                  selected: _selectedIndex == 2,
+                  onTap: () => _selectTab(2),
+                ),
+              ],
             ),
-            NavigationDestination(
-              icon: Icon(Icons.home_outlined),
-              selectedIcon: Icon(Icons.home_rounded),
-              label: '119 홈',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.location_on_outlined),
-              selectedIcon: Icon(Icons.location_on_rounded),
-              label: '응급실·AED',
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -142,7 +154,7 @@ class _FirstAidMainShellState extends State<FirstAidMainShell> {
 
     // 넓은 데스크톱 웹 브라우저에서는 모바일 앱 규격(최대 440px)으로 깔끔하게 중앙 프레임 표시
     return ColoredBox(
-      color: const Color(0xFFE2E8F0),
+      color: const Color(0xFFE5E8EB),
       child: Center(
         child: Container(
           constraints: const BoxConstraints(maxWidth: 440),
@@ -150,13 +162,56 @@ class _FirstAidMainShellState extends State<FirstAidMainShell> {
             color: FirstAidTokens.surfaceBg,
             boxShadow: [
               BoxShadow(
-                color: Colors.black.withValues(alpha: 0.10),
+                color: Colors.black.withValues(alpha: 0.08),
                 blurRadius: 28,
                 offset: const Offset(0, 10),
               ),
             ],
           ),
           child: bodyContent,
+        ),
+      ),
+    );
+  }
+}
+
+class _CleanNavTab extends StatelessWidget {
+  const _CleanNavTab({
+    required this.icon,
+    required this.selectedIcon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final IconData selectedIcon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final Color color =
+        selected ? FirstAidTokens.textPrimary : FirstAidTokens.textMuted;
+
+    return Expanded(
+      child: InkWell(
+        onTap: onTap,
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(selected ? selectedIcon : icon, size: 27, color: color),
+            const SizedBox(height: 4),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                color: color,
+              ),
+            ),
+          ],
         ),
       ),
     );
