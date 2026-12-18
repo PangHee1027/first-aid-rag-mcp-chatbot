@@ -201,7 +201,7 @@ class _ActionStepGuideCardState extends State<ActionStepGuideCard> {
                         borderRadius: BorderRadius.circular(FirstAidTokens.radiusPill),
                       ),
                       child: Text(
-                        '${_currentStep + 1}단계 / $total',
+                        '${_currentStep + 1} / $total',
                         style: const TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.w700,
@@ -243,18 +243,34 @@ class _ActionStepGuideCardState extends State<ActionStepGuideCard> {
                 ),
                 const SizedBox(height: 18),
 
-                // 현재 단계 핵심 지시 (25px 초대형 굵은 글씨!)
-                AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 180),
-                  child: Text(
-                    activeText,
-                    key: ValueKey('step_text_$_currentStep'),
-                    style: const TextStyle(
-                      fontSize: 25,
-                      height: 1.4,
-                      fontWeight: FontWeight.w700,
-                      color: FirstAidTokens.textPrimary,
-                      letterSpacing: -0.5,
+                // 현재 단계 핵심 지시 (고정 높이 152px — 단계 전환 시 카드 크기·버튼 위치 출렁임 완전 방지)
+                SizedBox(
+                  height: 152,
+                  width: double.infinity,
+                  child: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 180),
+                    layoutBuilder: (currentChild, previousChildren) => Stack(
+                      alignment: Alignment.centerLeft,
+                      children: [
+                        ...previousChildren,
+                        if (currentChild != null) currentChild,
+                      ],
+                    ),
+                    child: Align(
+                      key: ValueKey('step_text_$_currentStep'),
+                      alignment: Alignment.centerLeft,
+                      child: SingleChildScrollView(
+                        child: Text(
+                          activeText,
+                          style: const TextStyle(
+                            fontSize: 25,
+                            height: 1.4,
+                            fontWeight: FontWeight.w700,
+                            color: FirstAidTokens.textPrimary,
+                            letterSpacing: -0.5,
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                 ),

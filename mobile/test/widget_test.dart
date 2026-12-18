@@ -404,14 +404,19 @@ void main() {
 
     // 기본값: 패닉 모드 단계별 액션 카드 (1단계 / 3)
     expect(find.byKey(const ValueKey('action_step_focused_card')), findsOneWidget);
-    expect(find.text('1단계 / 3'), findsOneWidget);
+    final step1CardHeight =
+        tester.getSize(find.byKey(const ValueKey('action_step_focused_card'))).height;
+    expect(find.text('1 / 3'), findsOneWidget);
     expect(find.text('환자를 편안히 눕히고 다리를 살짝 올려 주세요.'), findsOneWidget);
 
-    // 다음 단계 버튼 탭 -> 2단계 / 3 전환
+    // 다음 단계 버튼 탭 -> 2단계 / 3 전환 (텍스트 길이가 달라도 카드 높이 동일 유지)
     await tester.ensureVisible(find.byKey(const ValueKey('action_step_next_button')));
     await tester.tap(find.byKey(const ValueKey('action_step_next_button')));
     await tester.pumpAndSettle();
-    expect(find.text('2단계 / 3'), findsOneWidget);
+    final step2CardHeight =
+        tester.getSize(find.byKey(const ValueKey('action_step_focused_card'))).height;
+    expect(step2CardHeight, equals(step1CardHeight));
+    expect(find.text('2 / 3'), findsOneWidget);
     expect(find.text('처방된 에피네프린 자가주사기가 있으면 허벅지 바깥쪽에 주사하세요.'), findsOneWidget);
 
     // 전체 보기 탭 전환 -> 모든 단계 동시 노출
