@@ -246,10 +246,10 @@ python scripts/run_rag_mcp_demo.py --mode mcp-check
 | **Golden QA 검색 평가 (27문항 · 25종 전수)** | `python -m src.evaluation.run_eval` | **Hit@5 · Recall@5 = 1.000 · Hit@3 = 0.963 · MRR = 0.935** |
 | **36문항 확장 실측 E2E 평가 (`gpt-6-luna`)** | `python scripts/run_e2e_eval.py` | **36 / 36 PASS (100.0%) · 평균 2.73s** |
 | **24문항 실전 스트레스 + LLM-as-a-Judge** | `python scripts/run_stress_eval.py` | **24 / 24 PASS (100.0%) · Judge 4.44 / 5.0 (triage 4.75)** |
-| **실시간 SSE (`triage` 선표시 + 토큰 스트리밍)** | `POST /api/v1/chat/stream` | **119 선표시 17~26ms · 웜 TTFT 0.77~1.43s · 전체 2.53~3.82s** |
+| **실시간 SSE (`triage` 선표시 + 토큰 스트리밍)** | `POST /api/v1/chat/stream` | **119 선표시 17–26ms · 웜 TTFT 0.77–1.43s · 전체 2.53–3.82s** |
 | **MCP `stdio` 서버 연동 점검** | `python scripts/run_rag_mcp_demo.py --mode mcp-check` | **PASS (`source=mcp`, Tool 6종 · 25종/1,176청크)** |
 
-- **경로별 실측 응답 속도:** OOD 차단 **8ms** · 모호 조건 되묻기 **10ms** · **119 레드플래그 배너 선표시 17~26ms** · 미보유 응급주제 거절 **1.42~2.19s** · 일반/레드플래그 RAG 웜 호출 **TTFT 0.77~1.43s / 전체 2.53~3.82s** (세부 내용은 [docs/04_test_report.md](docs/04_test_report.md) 참조).
+- **경로별 실측 응답 속도:** OOD 차단 **8ms** · 모호 조건 되묻기 **10ms** · **119 레드플래그 배너 선표시 17–26ms** · 미보유 응급주제 거절 **1.42–2.19s** · 일반/레드플래그 RAG 웜 호출 **TTFT 0.77–1.43s / 전체 2.53–3.82s** (세부 내용은 [docs/04_test_report.md](docs/04_test_report.md) 참조).
 
 ---
 
