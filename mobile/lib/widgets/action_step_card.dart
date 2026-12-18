@@ -124,13 +124,50 @@ class ActionStepGuideCard extends StatefulWidget {
 class _ActionStepGuideCardState extends State<ActionStepGuideCard> {
   int _currentStep = 0;
   bool _showAllMode = false;
+  late PageController _pageController;
+
+  @override
+  void initState() {
+    super.initState();
+    _pageController = PageController(initialPage: _currentStep);
+  }
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
+  }
 
   @override
   void didUpdateWidget(covariant ActionStepGuideCard oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (_currentStep >= widget.guide.steps.length && widget.guide.steps.isNotEmpty) {
       _currentStep = widget.guide.steps.length - 1;
+      if (_pageController.hasClients) {
+        _pageController.jumpToPage(_currentStep);
+      }
     }
+  }
+
+  void _goToStep(int target) {
+    final total = widget.guide.steps.length;
+    if (target < 0 || target >= total) return;
+    if (_pageController.hasClients) {
+      _pageController.animateToPage(
+        target,
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOutCubic,
+      );
+    } else {
+      setState(() => _currentStep = target);
+    }
+  }
+
+  void _switchToStepMode() {
+    if (!_showAllMode) return;
+    _pageController.dispose();
+    _pageController = PageController(initialPage: _currentStep);
+    setState(() => _showAllMode = false);
   }
 
   @override
@@ -142,7 +179,10 @@ class _ActionStepGuideCardState extends State<ActionStepGuideCard> {
 
     final total = guide.steps.length;
     final activeText = guide.steps[_currentStep];
-    final isLastStep = _currentStep == total - 1;
+    final canGoPrev = _currentStep > 0;
+    final canGoNext = _currentStep < total - 1;
+    final accent =
+        widget.isEmergency ? FirstAidTokens.emergencyRed : FirstAidTokens.brandBlue;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -160,7 +200,7 @@ class _ActionStepGuideCardState extends State<ActionStepGuideCard> {
                 child: _ModeTab(
                   label: '단계별',
                   active: !_showAllMode,
-                  onTap: () => setState(() => _showAllMode = false),
+                  onTap: _switchToStepMode,
                 ),
               ),
               Expanded(
@@ -176,12 +216,12 @@ class _ActionStepGuideCardState extends State<ActionStepGuideCard> {
         ),
         const SizedBox(height: 14),
 
-        // 3. 단계별 액션 카드 모드 (기본 — 패닉 시 1동작씩 25px 초대형 글씨)
+        // 2. 단계별 액션 카드 (좌우 화살표 + 부드러운 좌우 스와이프 + 고정 높이)
         if (!_showAllMode) ...[
           Container(
             key: const ValueKey('action_step_focused_card'),
             width: double.infinity,
-            padding: const EdgeInsets.fromLTRB(20, 20, 20, 18),
+            padding: const EdgeInsets.fromLTRB(4, 18, 4, 18),
             decoration: BoxDecoration(
               color: FirstAidTokens.surfaceSubtle,
               borderRadius: BorderRadius.circular(22),
@@ -189,174 +229,134 @@ class _ActionStepGuideCardState extends State<ActionStepGuideCard> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // 상단 진행률 + 이 단계 듣기
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: widget.isEmergency
-                            ? FirstAidTokens.emergencyRed
-                            : FirstAidTokens.brandBlue,
-                        borderRadius: BorderRadius.circular(FirstAidTokens.radiusPill),
-                      ),
-                      child: Text(
-                        '${_currentStep + 1} / $total',
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                          color: FirstAidTokens.textInverse,
+                // 상단 진행률(1 / N) + 이 단계 듣기
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: accent,
+                          borderRadius: BorderRadius.circular(FirstAidTokens.radiusPill),
+                        ),
+                        child: Text(
+                          '${_currentStep + 1} / $total',
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                            color: FirstAidTokens.textInverse,
+                          ),
                         ),
                       ),
-                    ),
-                    const Spacer(),
-                    if (widget.onSpeakStep != null)
-                      InkWell(
-                        borderRadius: BorderRadius.circular(FirstAidTokens.radiusPill),
-                        onTap: () => widget.onSpeakStep!(
-                          '${_currentStep + 1}단계. $activeText',
-                        ),
-                        child: const Padding(
-                          padding: EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.volume_up_rounded,
-                                size: 20,
-                                color: FirstAidTokens.textSecondary,
-                              ),
-                              SizedBox(width: 5),
-                              Text(
-                                '듣기',
-                                style: TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w700,
+                      const Spacer(),
+                      if (widget.onSpeakStep != null)
+                        InkWell(
+                          borderRadius: BorderRadius.circular(FirstAidTokens.radiusPill),
+                          onTap: () => widget.onSpeakStep!(
+                            '${_currentStep + 1}단계. $activeText',
+                          ),
+                          child: const Padding(
+                            padding: EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.volume_up_rounded,
+                                  size: 20,
                                   color: FirstAidTokens.textSecondary,
                                 ),
-                              ),
-                            ],
+                                SizedBox(width: 5),
+                                Text(
+                                  '듣기',
+                                  style: TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w700,
+                                    color: FirstAidTokens.textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 18),
-
-                // 현재 단계 핵심 지시 (고정 높이 152px — 단계 전환 시 카드 크기·버튼 위치 출렁임 완전 방지)
-                SizedBox(
-                  height: 152,
-                  width: double.infinity,
-                  child: AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 180),
-                    layoutBuilder: (currentChild, previousChildren) => Stack(
-                      alignment: Alignment.centerLeft,
-                      children: [
-                        ...previousChildren,
-                        if (currentChild != null) currentChild,
-                      ],
-                    ),
-                    child: Align(
-                      key: ValueKey('step_text_$_currentStep'),
-                      alignment: Alignment.centerLeft,
-                      child: SingleChildScrollView(
-                        child: Text(
-                          activeText,
-                          style: const TextStyle(
-                            fontSize: 25,
-                            height: 1.4,
-                            fontWeight: FontWeight.w700,
-                            color: FirstAidTokens.textPrimary,
-                            letterSpacing: -0.5,
-                          ),
-                        ),
-                      ),
-                    ),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 20),
+                const SizedBox(height: 12),
+
+                // 중앙 좌우 슬림 화살표 + 스와이프 PageView (고정 높이 160px)
+                SizedBox(
+                  height: 160,
+                  width: double.infinity,
+                  child: Row(
+                    children: [
+                      _StepArrowButton(
+                        key: const ValueKey('action_step_prev_button'),
+                        icon: Icons.arrow_back_ios_new_rounded,
+                        enabled: canGoPrev,
+                        tooltip: '이전 단계',
+                        onTap: canGoPrev ? () => _goToStep(_currentStep - 1) : null,
+                      ),
+                      Expanded(
+                        child: PageView.builder(
+                          key: const ValueKey('action_step_page_view'),
+                          controller: _pageController,
+                          itemCount: total,
+                          onPageChanged: (idx) {
+                            if (_currentStep != idx) {
+                              setState(() => _currentStep = idx);
+                            }
+                          },
+                          itemBuilder: (context, idx) {
+                            return Align(
+                              alignment: Alignment.centerLeft,
+                              child: SingleChildScrollView(
+                                child: Text(
+                                  guide.steps[idx],
+                                  style: const TextStyle(
+                                    fontSize: 24,
+                                    height: 1.4,
+                                    fontWeight: FontWeight.w700,
+                                    color: FirstAidTokens.textPrimary,
+                                    letterSpacing: -0.5,
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                      _StepArrowButton(
+                        key: const ValueKey('action_step_next_button'),
+                        icon: Icons.arrow_forward_ios_rounded,
+                        enabled: canGoNext,
+                        tooltip: '다음 단계',
+                        onTap: canGoNext ? () => _goToStep(_currentStep + 1) : null,
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 14),
 
                 // 진행 점 인디케이터
-                Row(
-                  children: List.generate(total, (i) {
-                    final active = i == _currentStep;
-                    final done = i < _currentStep;
-                    return Expanded(
-                      child: Container(
-                        height: 5,
-                        margin: EdgeInsets.only(right: i == total - 1 ? 0 : 6),
-                        decoration: BoxDecoration(
-                          color: active || done
-                              ? (widget.isEmergency
-                                  ? FirstAidTokens.emergencyRed
-                                  : FirstAidTokens.brandBlue)
-                              : FirstAidTokens.borderDefault,
-                          borderRadius: BorderRadius.circular(99),
-                        ),
-                      ),
-                    );
-                  }),
-                ),
-                const SizedBox(height: 18),
-
-                // 대형 엄지 터치 이전/다음 버튼
-                Row(
-                  children: [
-                    if (_currentStep > 0) ...[
-                      Expanded(
-                        flex: 3,
-                        child: SizedBox(
-                          height: 56,
-                          child: FilledButton(
-                            onPressed: () => setState(() => _currentStep -= 1),
-                            style: FilledButton.styleFrom(
-                              backgroundColor: FirstAidTokens.surfaceCard,
-                              foregroundColor: FirstAidTokens.textPrimary,
-                              elevation: 0,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(16),
-                              ),
-                            ),
-                            child: const Text(
-                              '이전',
-                              style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700),
-                            ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Row(
+                    children: List.generate(total, (i) {
+                      final active = i == _currentStep;
+                      final done = i < _currentStep;
+                      return Expanded(
+                        child: Container(
+                          height: 5,
+                          margin: EdgeInsets.only(right: i == total - 1 ? 0 : 6),
+                          decoration: BoxDecoration(
+                            color: active || done ? accent : FirstAidTokens.borderDefault,
+                            borderRadius: BorderRadius.circular(99),
                           ),
                         ),
-                      ),
-                      const SizedBox(width: 10),
-                    ],
-                    Expanded(
-                      flex: 5,
-                      child: SizedBox(
-                        height: 56,
-                        child: FilledButton(
-                          key: const ValueKey('action_step_next_button'),
-                          onPressed: () {
-                            setState(() {
-                              _currentStep = isLastStep ? 0 : _currentStep + 1;
-                            });
-                          },
-                          style: FilledButton.styleFrom(
-                            backgroundColor: isLastStep
-                                ? FirstAidTokens.textPrimary
-                                : (widget.isEmergency
-                                    ? FirstAidTokens.emergencyRed
-                                    : FirstAidTokens.brandBlue),
-                            foregroundColor: FirstAidTokens.textInverse,
-                            elevation: 0,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(16),
-                            ),
-                          ),
-                          child: Text(
-                            isLastStep ? '처음부터' : '다음 단계 →',
-                            style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w700),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
+                      );
+                    }),
+                  ),
                 ),
               ],
             ),
@@ -473,6 +473,44 @@ class _ActionStepGuideCardState extends State<ActionStepGuideCard> {
           ),
         ],
       ],
+    );
+  }
+}
+
+class _StepArrowButton extends StatelessWidget {
+  const _StepArrowButton({
+    super.key,
+    required this.icon,
+    required this.enabled,
+    required this.tooltip,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final bool enabled;
+  final String tooltip;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!enabled) {
+      return const SizedBox(width: 34, height: 64);
+    }
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: onTap,
+        child: SizedBox(
+          width: 34,
+          height: 64,
+          child: Icon(
+            icon,
+            size: 18,
+            color: FirstAidTokens.textMuted,
+          ),
+        ),
+      ),
     );
   }
 }
